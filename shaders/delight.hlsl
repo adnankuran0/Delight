@@ -19,7 +19,7 @@ cbuffer LightParams : register(b0)
     float  shadowSoftness;
     float  metallic;
     float  _pad;
-    float4 ripples[3]; // xy: click position, z: progress, w: CPU generation (unused)
+    float4 ripples[3]; // xy: click position, z: progress, w: ripple scale
 };
 
 static const float PI = 3.14159265359;
@@ -273,12 +273,12 @@ float WaveDepth(Texture2D field, float2 pixel, float4 click)
         return 0.0;
     // Interpolate the two most recent steps for displays faster than 70 Hz.
     float4 state = field.SampleLevel(linearClamp, uv, 0);
-    float wave = state.x - state.y * (1.0 - frac(click.z * 84.0));
+    float wave = state.x - state.y * (1.0 - frac(click.z * click.w * 84.0));
     float fade = smoothstep(0.0, 0.075, click.z) * (1.0 - smoothstep(0.53, 1.0, click.z));
     // Smooth the zero crossing without clipping weak reflected crests.
     float crest = max(wave, 0.0);
     float depth = crest * crest / (crest + 0.006) * lerp(1.68, 2.65, state.a);
-    return depth * rsqrt(1.0 + depth * depth / (0.32 * 0.32)) * fade;
+    return click.w * depth * rsqrt(1.0 + depth * depth / (0.32 * 0.32)) * fade;
 }
 
 // Pass 2: Vertical dual-sigma Gaussian blur on tempHeightTex

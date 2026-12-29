@@ -230,17 +230,19 @@ void OverlayWindow::SetInvertState(bool inverted)
 
 ClickRipples OverlayWindow::GetRipples() const
 {
-    constexpr ULONGLONG durationMs = 1200;
+    constexpr ULONGLONG fullDurationMs = 1200;
     const auto now = GetTickCount64();
     ClickRipples ripples{};
     for (size_t i = 0; i < m_clicks.size(); ++i)
     {
         const auto& click = m_clicks[i];
+        const float scale = click.rightButton ? 0.60f : 1.0f;
+        const auto durationMs = static_cast<ULONGLONG>(fullDurationMs * scale);
         const auto elapsed = now - click.time;
         if (click.time && elapsed < durationMs)
         {
             ripples[i] = { static_cast<float>(click.position.x), static_cast<float>(click.position.y),
-                           static_cast<float>(elapsed) / durationMs, static_cast<unsigned int>(click.time) };
+                           static_cast<float>(elapsed) / durationMs, static_cast<unsigned int>(click.time), scale };
         }
     }
     return ripples;
@@ -327,7 +329,8 @@ LRESULT OverlayWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam
                 RECT bounds = {};
                 if (ScreenToClient(hwnd, &point) && GetClientRect(hwnd, &bounds) && PtInRect(&bounds, point))
                 {
-                    m_clicks[m_nextClick] = { point, GetTickCount64() };
+                    const bool right = (input.data.mouse.usButtonFlags & RI_MOUSE_RIGHT_BUTTON_DOWN) != 0;
+                    m_clicks[m_nextClick] = { point, GetTickCount64(), right };
                     m_nextClick = (m_nextClick + 1) % m_clicks.size();
                 }
             }

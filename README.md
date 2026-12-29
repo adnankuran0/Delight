@@ -41,7 +41,7 @@ Sistem tepsisindeki simgeye sağ tıklayarak veya aşağıdaki kısayollarla kon
 | `Ctrl + Alt + P` | Duraklat / Devam et |
 | `Ctrl + Alt + M` | Işık modunu değiştir (Doğal Satin / Stüdyo Işık / Fırçalanmış Metal) |
 | `Ctrl + Alt + S` | Gölgeleri aç / kapat |
-| `Ctrl + Alt + F` | Tıklama dalgasını aç / kapat (varsayılan olarak açık). Sol veya sağ tıklamada yüzeyi geçici olarak alçaltan tek bir halka yayılır ve 1,2 saniye içinde sönümlenir. Son üç tıklamanın dalgaları aynı anda görünebilir. |
+| `Ctrl + Alt + F` | Tıklama dalgasını aç / kapat (varsayılan olarak açık). Sol tıklamada dalga 1,2 saniye sürer. Sağ tıklamada daha küçük ve hafif bir dalga 0,72 saniyede sönümlenir. Son üç tıklamanın dalgaları aynı anda görünebilir. |
 | `Ctrl + Alt + I` | Heightmap yüksekliğini ters çevir |
 | `Ctrl + Alt + R` | `shaders/delight.hlsl` dosyasını canlı yeniden yükle |
 | `Ctrl + Alt + ↑ / ↓` | Işık yarıçapını artır / azalt (`100–600 px`) |

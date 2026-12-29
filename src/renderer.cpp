@@ -38,7 +38,7 @@ namespace
         float shadowSoftness;
         float metallic;
         float pad;
-        ClickRipples ripples;
+        float ripples[3][4];
     };
 
     static_assert(sizeof(LightParamsCB) == 144, "LightParamsCB must be 144 bytes");
@@ -413,7 +413,7 @@ void Renderer::UpdateWaves(ID3D11ShaderResourceView* desktop, const ClickRipples
 
         // Fixed 70 Hz simulation. Limit catch-up work after a stalled frame.
         // Cache terrain, then initialize the pulse before advancing time.
-        const UINT target = 2 + static_cast<UINT>(click.progress * 84);
+        const UINT target = 2 + static_cast<UINT>(click.progress * click.scale * 84);
         if (grid.steps < target && !running)
         {
             running = true;
@@ -494,7 +494,13 @@ void Renderer::RenderFrame(
             cb.shadowStrength = params.shadowsEnabled ? params.shadowStrength : 0.0f;
             cb.shadowLength = params.shadowLength;
             cb.shadowSoftness = params.shadowSoftness;
-            cb.ripples = ripples;
+            for (size_t i = 0; i < ripples.size(); ++i)
+            {
+                cb.ripples[i][0] = ripples[i].x;
+                cb.ripples[i][1] = ripples[i].y;
+                cb.ripples[i][2] = ripples[i].progress;
+                cb.ripples[i][3] = ripples[i].scale;
+            }
             cb.metallic = params.metallic;
             std::memcpy(mapped.pData, &cb, sizeof(cb));
             m_context->Unmap(m_cb.Get(), 0);

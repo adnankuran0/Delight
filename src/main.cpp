@@ -210,7 +210,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int)
             const float progress = static_cast<float>(i) / (framesToRender - 1);
             renderer.RenderFrame(capture.GetSRV(), cx, cy, capture.HasFrame(), params,
                                  ClickRipples{{ { cx, cy, progress },
-                                                { cx + 32, cy, progress },
+                                                { cx + 32, cy, progress, 0, 0.60f },
                                                 { cx, cy + 32, progress } }});
         }
 

@@ -67,6 +67,7 @@ private:
     {
         POINT position;
         ULONGLONG time;
+        bool rightButton;
     };
     std::array<Click, std::tuple_size_v<ClickRipples>> m_clicks = {};
     size_t m_nextClick = 0;
