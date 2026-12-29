@@ -18,7 +18,7 @@ cbuffer LightParams : register(b0)
     float  shadowLength;
     float  shadowSoftness;
     float  metallic;
-    float  _pad;
+    float  colorBlend;
     float4 ripples[3]; // xy: click position, z: progress, w: ripple scale
 };
 
@@ -90,6 +90,51 @@ FullscreenVSOut VSFullscreen(uint vid : SV_VertexID)
     o.uv  = uv;
     o.pos = float4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0);
     return o;
+}
+
+Texture2D filteredColor : register(t5);
+
+// Run once per frame on a 1x1 target. Select the most common chromatic
+// direction, favoring samples near the pointer over the surrounding desktop.
+float4 PSColor(FullscreenVSOut input) : SV_Target
+{
+    float3 hues[9];
+    float weights[9];
+    [unroll]
+    for (int i = 0; i < 9; ++i)
+    {
+        float2 offset = float2(i % 3 - 1, i / 3 - 1);
+        float2 uv = (cursorPos + 0.5 + offset * 4.0) / screenSize;
+        float3 rgb = sourceTex.SampleLevel(linearClamp, uv, 0).rgb;
+        float low = min(rgb.r, min(rgb.g, rgb.b));
+        float chroma = max(rgb.r, max(rgb.g, rgb.b)) - low;
+        hues[i] = (rgb - low) / max(chroma, 0.001);
+        weights[i] = smoothstep(0.055, 0.38, chroma) * exp2(-dot(offset, offset));
+    }
+
+    float best = 0.0;
+    float3 hue = 0.0;
+    [loop]
+    for (int j = 0; j < 9; ++j)
+    {
+        float score = 0.0;
+        [unroll]
+        for (int k = 0; k < 9; ++k)
+        {
+            float3 delta = hues[j] - hues[k];
+            score += weights[k] * saturate(1.0 - dot(delta, delta));
+        }
+        if (weights[j] > 0.0 && score > best)
+        {
+            best = score;
+            hue = hues[j];
+        }
+    }
+    float3 target = lerp(lightColor, 0.74 + 0.26 * hue, smoothstep(0.2, 3.0, best));
+    if (colorBlend >= 1.0)
+        return float4(target, 1.0);
+    float3 previous = heightTex.Load(int3(0, 0, 0)).rgb;
+    return float4(lerp(previous, target, colorBlend), 1.0);
 }
 
 float ExtractSmartHeight(float3 rgb)
@@ -488,7 +533,8 @@ float4 PSMain(VSOut input) : SV_Target
     float shadowFactor = lerp(1.0, shadowVis, radialMask);
     float ambientShadow = lerp(0.56, 1.0, shadowFactor);
     float3 coolFill = lerp(float3(0.91, 0.96, 1.04), float3(1.0, 1.0, 1.0), shadowFactor);
-    float3 keyLightLinear = SRGBToLinear(lightColor);
+    float3 tint = colorBlend < 0.0 ? lightColor : filteredColor.Load(int3(0, 0, 0)).rgb;
+    float3 keyLightLinear = SRGBToLinear(tint);
 
     float3 ambientTerm = albedo * ambientLevel * ambientShadow * ao * coolFill;
     float3 directTerm = (directDiffuse * diffuseStrength + specular * specStrength * ndotl) *

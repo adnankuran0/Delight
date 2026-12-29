@@ -2,6 +2,7 @@
 #include "embedded_shader.h"
 #include <d3dcompiler.h>
 #include <cstring>
+#include <cmath>
 
 using Microsoft::WRL::ComPtr;
 
@@ -37,7 +38,7 @@ namespace
         float shadowLength;
         float shadowSoftness;
         float metallic;
-        float pad;
+        float colorBlend;
         float ripples[3][4];
     };
 
@@ -272,6 +273,16 @@ bool Renderer::InitializeSwapChainAndDComp(HWND hwnd, UINT width, UINT height)
                 return false;
         }
     }
+    // Store the filtered tint on the GPU without reading desktop pixels back.
+    hmDesc.Width = hmDesc.Height = 1;
+    for (int i = 0; i < 2; ++i)
+    {
+        ComPtr<ID3D11Texture2D> texture;
+        if (FAILED(m_device->CreateTexture2D(&hmDesc, nullptr, &texture)) ||
+            FAILED(m_device->CreateRenderTargetView(texture.Get(), nullptr, &m_colorTargets[i])) ||
+            FAILED(m_device->CreateShaderResourceView(texture.Get(), nullptr, &m_colorViews[i])))
+            return false;
+    }
     D3D11_BUFFER_DESC waveDesc = {};
     waveDesc.ByteWidth = sizeof(WaveStep);
     waveDesc.Usage = D3D11_USAGE_DEFAULT;
@@ -356,10 +367,11 @@ bool Renderer::LoadShaders(std::string* outError)
 
     const std::wstring shaderPath = ResolveShaderPath();
 
-    ComPtr<ID3DBlob> vsFullBlob, psHBlob, psVBlob, waveBlob, vsMainBlob, psMainBlob;
+    ComPtr<ID3DBlob> vsFullBlob, psHBlob, psVBlob, waveBlob, colorBlob, vsMainBlob, psMainBlob;
     if (!CompileShaderEntry(shaderPath, "VSFullscreen", "vs_5_0", vsFullBlob, outError) ||
         !CompileShaderEntry(shaderPath, "PSExtractBlurH", "ps_5_0", psHBlob, outError) ||
         !CompileShaderEntry(shaderPath, "PSBlurV", "ps_5_0", psVBlob, outError) ||
+        !CompileShaderEntry(shaderPath, "PSColor", "ps_5_0", colorBlob, outError) ||
         !CompileShaderEntry(shaderPath, "PSWave", "ps_5_0", waveBlob, outError) ||
         !CompileShaderEntry(shaderPath, "VSMain", "vs_5_0", vsMainBlob, outError) ||
         !CompileShaderEntry(shaderPath, "PSMain", "ps_5_0", psMainBlob, outError))
@@ -368,11 +380,12 @@ bool Renderer::LoadShaders(std::string* outError)
     }
 
     ComPtr<ID3D11VertexShader> newVSFull, newVS;
-    ComPtr<ID3D11PixelShader> newPSH, newPSV, newWave, newPS;
+    ComPtr<ID3D11PixelShader> newPSH, newPSV, newWave, newColor, newPS;
 
     if (FAILED(m_device->CreateVertexShader(vsFullBlob->GetBufferPointer(), vsFullBlob->GetBufferSize(), nullptr, &newVSFull)) ||
         FAILED(m_device->CreatePixelShader(psHBlob->GetBufferPointer(), psHBlob->GetBufferSize(), nullptr, &newPSH)) ||
         FAILED(m_device->CreatePixelShader(psVBlob->GetBufferPointer(), psVBlob->GetBufferSize(), nullptr, &newPSV)) ||
+        FAILED(m_device->CreatePixelShader(colorBlob->GetBufferPointer(), colorBlob->GetBufferSize(), nullptr, &newColor)) ||
         FAILED(m_device->CreatePixelShader(waveBlob->GetBufferPointer(), waveBlob->GetBufferSize(), nullptr, &newWave)) ||
         FAILED(m_device->CreateVertexShader(vsMainBlob->GetBufferPointer(), vsMainBlob->GetBufferSize(), nullptr, &newVS)) ||
         FAILED(m_device->CreatePixelShader(psMainBlob->GetBufferPointer(), psMainBlob->GetBufferSize(), nullptr, &newPS)))
@@ -385,6 +398,7 @@ bool Renderer::LoadShaders(std::string* outError)
     m_psExtractBlurH = std::move(newPSH);
     m_psBlurV = std::move(newPSV);
     m_psWave = std::move(newWave);
+    m_psColor = std::move(newColor);
     m_vs = std::move(newVS);
     m_ps = std::move(newPS);
     return true;
@@ -502,6 +516,10 @@ void Renderer::RenderFrame(
                 cb.ripples[i][3] = ripples[i].scale;
             }
             cb.metallic = params.metallic;
+            const auto now = GetTickCount64();
+            cb.colorBlend = params.adaptiveColor ?
+                (m_lastColorMs ? 1.0f - std::exp(-float(now - m_lastColorMs) / 160.0f) : 1.0f) : -1.0f;
+            m_lastColorMs = params.adaptiveColor ? now : 0;
             std::memcpy(mapped.pData, &cb, sizeof(cb));
             m_context->Unmap(m_cb.Get(), 0);
         }
@@ -529,6 +547,20 @@ void Renderer::RenderFrame(
         m_context->PSSetShader(m_psExtractBlurH.Get(), nullptr, 0);
         m_context->PSSetShaderResources(0, 1, &desktopSRV);
         m_context->Draw(3, 0);
+
+        if (params.adaptiveColor)
+        {
+            D3D11_VIEWPORT onePixel = { 0, 0, 1, 1, 0, 1 };
+            const UINT next = 1 - m_colorIndex;
+            m_context->RSSetViewports(1, &onePixel);
+            m_context->OMSetRenderTargets(1, m_colorTargets[next].GetAddressOf(), nullptr);
+            m_context->PSSetShaderResources(1, 1, m_colorViews[m_colorIndex].GetAddressOf());
+            m_context->PSSetShader(m_psColor.Get(), nullptr, 0);
+            m_context->Draw(3, 0);
+            m_context->PSSetShaderResources(1, 1, nullSRVs);
+            m_context->OMSetRenderTargets(0, nullptr, nullptr);
+            m_colorIndex = next;
+        }
 
         UpdateWaves(desktopSRV, ripples);
         m_context->RSSetViewports(1, &patchVP);
@@ -560,7 +592,10 @@ void Renderer::RenderFrame(
         m_context->PSSetShader(m_ps.Get(), nullptr, 0);
         ID3D11ShaderResourceView* srvs[2] = { desktopSRV, m_heightSRV.Get() };
         m_context->PSSetShaderResources(0, 2, srvs);
+        if (params.adaptiveColor)
+            m_context->PSSetShaderResources(5, 1, m_colorViews[m_colorIndex].GetAddressOf());
         m_context->Draw(4, 0);
+        m_context->PSSetShaderResources(5, 1, nullSRVs);
 
         m_context->PSSetShaderResources(0, 2, nullSRVs);
     }

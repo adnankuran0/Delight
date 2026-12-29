@@ -10,6 +10,7 @@ enum class AppAction
     CyclePreset,
     ToggleInvertHeight,
     ToggleShadows,
+    ToggleAdaptiveColor,
     ReloadShader,
     RadiusUp,
     RadiusDown,
@@ -44,6 +45,7 @@ public:
 
     void SetPausedState(bool paused);
     void SetInvertState(bool inverted);
+    void SetAdaptiveColor(bool enabled) { m_adaptiveColor = enabled; }
     void SetShadowsState(bool enabled);
 
     ClickRipples GetRipples() const;
@@ -74,5 +76,6 @@ private:
     bool m_rippleEnabled = true;
     bool m_paused = false;
     bool m_inverted = false;
+    bool m_adaptiveColor = true;
     bool m_shadowsEnabled = true;
 };

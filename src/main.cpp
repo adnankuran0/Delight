@@ -92,17 +92,24 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int)
         case AppAction::CyclePreset:
         {
             const bool keepInvert = params.invertHeight;
+            const bool keepColor = params.adaptiveColor;
             const bool keepShadows = params.shadowsEnabled;
             presetIndex = (presetIndex + 1) % presetCount;
             params = presets[presetIndex].params;
             params.invertHeight = keepInvert;
             params.shadowsEnabled = keepShadows;
+            params.adaptiveColor = keepColor;
             break;
         }
 
         case AppAction::ToggleInvertHeight:
             params.invertHeight = !params.invertHeight;
             window.SetInvertState(params.invertHeight);
+            break;
+
+        case AppAction::ToggleAdaptiveColor:
+            params.adaptiveColor = !params.adaptiveColor;
+            window.SetAdaptiveColor(params.adaptiveColor);
             break;
 
         case AppAction::ToggleShadows:
@@ -206,6 +213,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int)
         for (int i = 0; i < framesToRender; ++i)
         {
             capture.AcquireFrame(0);
+            params.adaptiveColor = i < framesToRender - 2;
             // Exercise three overlapping ripples and return to normal lighting.
             const float progress = static_cast<float>(i) / (framesToRender - 1);
             renderer.RenderFrame(capture.GetSRV(), cx, cy, capture.HasFrame(), params,

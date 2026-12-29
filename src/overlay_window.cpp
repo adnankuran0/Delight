@@ -15,6 +15,8 @@ namespace
     constexpr UINT kMenuExit = 1005;
     constexpr UINT kMenuToggleShadows = 1006;
 
+    constexpr UINT kMenuColor = 1009;
+    constexpr int kHotkeyColor = 17;
     constexpr UINT kMenuRipple = 1007;
     constexpr int kHotkeyRipple = 15;
     constexpr int kHotkeyQuit = 1;
@@ -180,6 +182,7 @@ bool OverlayWindow::RegisterHotkeys()
     RegisterHotKey(m_hwnd, kHotkeyRadiusDown, mods, VK_DOWN);
     RegisterHotKey(m_hwnd, kHotkeyStrengthUp, mods, VK_RIGHT);
     RegisterHotKey(m_hwnd, kHotkeyStrengthDown, mods, VK_LEFT);
+    RegisterHotKey(m_hwnd, kHotkeyColor, mods | MOD_NOREPEAT, 'C');
     RegisterHotKey(m_hwnd, kHotkeyRipple, mods, 'F');
     RegisterHotKey(m_hwnd, kHotkeyShadows, mods, 'S');
     RegisterHotKey(m_hwnd, kHotkeyShadowUp, mods, VK_PRIOR);
@@ -207,6 +210,7 @@ void OverlayWindow::UnregisterHotkeys()
     UnregisterHotKey(m_hwnd, kHotkeyRadiusDown);
     UnregisterHotKey(m_hwnd, kHotkeyStrengthUp);
     UnregisterHotKey(m_hwnd, kHotkeyStrengthDown);
+    UnregisterHotKey(m_hwnd, kHotkeyColor);
     UnregisterHotKey(m_hwnd, kHotkeyRipple);
     UnregisterHotKey(m_hwnd, kHotkeyShadows);
     UnregisterHotKey(m_hwnd, kHotkeyShadowUp);
@@ -263,6 +267,7 @@ void OverlayWindow::ShowTrayMenu()
 
     AppendMenuW(menu, MF_STRING | (m_paused ? MF_CHECKED : 0), kMenuTogglePause, L"Duraklat / Devam Et (Ctrl+Alt+P)");
     AppendMenuW(menu, MF_STRING, kMenuCyclePreset, L"Işık Modunu Değiştir (Ctrl+Alt+M)");
+    AppendMenuW(menu, MF_STRING | (m_adaptiveColor ? MF_CHECKED : 0), kMenuColor, L"Otomatik ışık rengi (Ctrl+Alt+C)");
     AppendMenuW(menu, MF_STRING | (m_rippleEnabled ? MF_CHECKED : 0), kMenuRipple, L"Tıklama dalgası (Ctrl+Alt+F)");
     AppendMenuW(menu, MF_STRING | (m_shadowsEnabled ? MF_CHECKED : 0), kMenuToggleShadows, L"Gölgeler (Ctrl+Alt+S)");
     AppendMenuW(menu, MF_STRING | (m_inverted ? MF_CHECKED : 0), kMenuInvertHeight, L"Yüksekliği Ters Çevir (Ctrl+Alt+I)");
@@ -354,6 +359,7 @@ LRESULT OverlayWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam
             case kHotkeyRadiusDown:   m_onAction(AppAction::RadiusDown); break;
             case kHotkeyStrengthUp:   m_onAction(AppAction::StrengthUp); break;
             case kHotkeyStrengthDown: m_onAction(AppAction::StrengthDown); break;
+            case kHotkeyColor:        m_onAction(AppAction::ToggleAdaptiveColor); break;
             case kHotkeyRipple:       m_rippleEnabled = !m_rippleEnabled; m_clicks = {}; break;
             case kHotkeyShadows:      m_onAction(AppAction::ToggleShadows); break;
             case kHotkeyShadowUp:     m_onAction(AppAction::ShadowUp); break;
@@ -379,6 +385,7 @@ LRESULT OverlayWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam
             {
             case kMenuTogglePause:  m_onAction(AppAction::TogglePause); break;
             case kMenuCyclePreset:  m_onAction(AppAction::CyclePreset); break;
+            case kMenuColor:         m_onAction(AppAction::ToggleAdaptiveColor); break;
             case kMenuRipple:        m_rippleEnabled = !m_rippleEnabled; m_clicks = {}; break;
             case kMenuToggleShadows: m_onAction(AppAction::ToggleShadows); break;
             case kMenuInvertHeight: m_onAction(AppAction::ToggleInvertHeight); break;

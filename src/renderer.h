@@ -25,6 +25,7 @@ struct LightParams
     float shadowSoftness;
     float metallic;
     bool shadowsEnabled;
+    bool adaptiveColor = true;
 };
 
 struct LightingPreset
@@ -64,7 +65,7 @@ public:
     {
         return m_vsFullscreen != nullptr &&
                m_psExtractBlurH != nullptr &&
-               m_psBlurV != nullptr && m_psWave != nullptr &&
+               m_psBlurV != nullptr && m_psWave != nullptr && m_psColor != nullptr &&
                m_vs != nullptr &&
                m_ps != nullptr;
     }
@@ -109,6 +110,12 @@ private:
     Microsoft::WRL::ComPtr<ID3D11PixelShader> m_psWave;
     Microsoft::WRL::ComPtr<ID3D11Buffer> m_waveCB;
     void UpdateWaves(ID3D11ShaderResourceView* desktop, const ClickRipples& ripples);
+
+    Microsoft::WRL::ComPtr<ID3D11RenderTargetView> m_colorTargets[2];
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_colorViews[2];
+    Microsoft::WRL::ComPtr<ID3D11PixelShader> m_psColor;
+    UINT m_colorIndex = 0;
+    ULONGLONG m_lastColorMs = 0;
 
     UINT m_width = 0;
     UINT m_height = 0;
