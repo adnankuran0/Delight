@@ -246,7 +246,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int)
     size_t presetCount = 0;
     const LightingPreset* presets = GetLightingPresets(presetCount);
     size_t presetIndex = 0;
-    LightParams params = presets[0].params;
+    LightParams params{};
+    presets[presetIndex].Apply(params);
     bool paused = false;
     ULONGLONG retryAt = 0;
 
@@ -262,14 +263,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int)
 
         case AppAction::CyclePreset:
         {
-            const bool keepInvert = params.invertHeight;
-            const bool keepColor = params.adaptiveColor;
-            const bool keepShadows = params.shadowsEnabled;
             presetIndex = (presetIndex + 1) % presetCount;
-            params = presets[presetIndex].params;
-            params.invertHeight = keepInvert;
-            params.shadowsEnabled = keepShadows;
-            params.adaptiveColor = keepColor;
+            presets[presetIndex].Apply(params);
             break;
         }
 

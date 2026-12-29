@@ -53,7 +53,7 @@ Ses modu WASAPI Loopback ile varsayılan ses çıkışını dinler. Mikrofonu ku
 | Kısayol | İşlev |
 | --- | --- |
 | `Ctrl + Alt + P` | Duraklat / Devam et |
-| `Ctrl + Alt + M` | Işık modunu değiştir (Doğal Satin / Stüdyo Işık / Fırçalanmış Metal) |
+| `Ctrl + Alt + M` | Fırçalanmış Metal, Doğal Satin ve Stüdyo Işık arasında geçiş yapar. Yalnızca ışık şiddeti ve rengi değişir. |
 | `Ctrl + Alt + S` | Gölgeleri aç / kapat |
 | `Ctrl + Alt + C` | Otomatik ışık rengini aç / kapat. Varsayılan olarak açık. İmleç çevresindeki baskın renge yumuşakça uyum sağlar, nötr alanlarda seçili modun rengine döner. |
 | `Ctrl + Alt + F` | Tıklama dalgasını aç / kapat (varsayılan olarak açık). Sol tıklamada dalga 1,2 saniye sürer. Sağ tıklamada daha küçük ve hafif bir dalga 0,72 saniyede sönümlenir. Son üç tıklamanın dalgaları aynı anda görünebilir. |

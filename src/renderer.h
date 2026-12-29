@@ -10,21 +10,21 @@
 
 struct LightParams
 {
-    float radius;
-    float lightHeight;
-    float normalStrength;
-    float diffuseStrength;
-    float specStrength;
-    float roughness;
-    float ambientLevel;
-    float effectOpacity;
-    float lightColor[3];
-    bool invertHeight;
-    float shadowStrength;
-    float shadowLength;
-    float shadowSoftness;
-    float metallic;
-    bool shadowsEnabled;
+    float radius = 170.0f;
+    float lightHeight = 250.0f;
+    float normalStrength = 0.5f;
+    float diffuseStrength = 0.34f;
+    float specStrength = 1.35f;
+    float roughness = 0.22f;
+    float ambientLevel = 0.74f;
+    float effectOpacity = 0.95f;
+    float lightColor[3] = { 0.90f, 0.95f, 1.0f };
+    bool invertHeight = false;
+    float shadowStrength = 0.74f;
+    float shadowLength = 36.0f;
+    float shadowSoftness = 1.10f;
+    float metallic = 0.32f;
+    bool shadowsEnabled = true;
     bool adaptiveColor = true;
     DXGI_MODE_ROTATION rotation = DXGI_MODE_ROTATION_IDENTITY;
 };
@@ -32,7 +32,17 @@ struct LightParams
 struct LightingPreset
 {
     const wchar_t* name;
-    LightParams params;
+    float intensity;
+    float color[3];
+
+    void Apply(LightParams& params) const
+    {
+        constexpr LightParams base{};
+        params.diffuseStrength = base.diffuseStrength * intensity;
+        params.specStrength = base.specStrength * intensity;
+        for (int i = 0; i < 3; ++i)
+            params.lightColor[i] = color[i];
+    }
 };
 
 const LightingPreset* GetLightingPresets(size_t& count);

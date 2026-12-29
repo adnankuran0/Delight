@@ -47,19 +47,11 @@ namespace
     static_assert(sizeof(LightParamsCB) == 160, "LightParamsCB must be 160 bytes");
     static_assert(sizeof(LightParamsCB) % 16 == 0, "LightParamsCB must be 16-byte aligned");
 
+    // Preserve each preset's diffuse intensity and the default reflection balance.
     constexpr LightingPreset kPresets[] = {
-        {
-            L"Fırçalanmış Metal",
-            { 170.0f, 250.0f, 0.5f, 0.34f, 1.35f, 0.22f, 0.74f, 0.95f, { 0.90f, 0.95f, 1.0f }, false, 0.74f, 36.0f, 1.10f, 0.32f, true }
-        },
-        {
-            L"Doğal Satin",
-            { 190.0f, 270.0f, 2.2f, 0.38f, 0.75f, 0.36f, 0.72f, 0.95f, { 1.0f, 0.96f, 0.91f }, false, 0.72f, 34.0f, 1.05f, 0.08f, true }
-        },
-        {
-            L"Stüdyo Işık",
-            { 230.0f, 200.0f, 3.2f, 0.62f, 1.15f, 0.28f, 0.48f, 0.98f, { 1.0f, 0.90f, 0.76f }, false, 0.85f, 50.0f, 0.95f, 0.14f, true }
-        }
+        { L"Fırçalanmış Metal", 1.0f,          { 0.90f, 0.95f, 1.00f } },
+        { L"Doğal Satin",       0.38f / 0.34f, { 1.00f, 0.96f, 0.91f } },
+        { L"Stüdyo Işık",       0.62f / 0.34f, { 1.00f, 0.90f, 0.76f } }
     };
 
     bool CompileShaderEntry(
