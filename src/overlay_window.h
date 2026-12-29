@@ -2,6 +2,7 @@
 
 #include <windows.h>
 #include <functional>
+#include "click_ripple.h"
 
 enum class AppAction
 {
@@ -45,6 +46,8 @@ public:
     void SetInvertState(bool inverted);
     void SetShadowsState(bool enabled);
 
+    ClickRipples GetRipples() const;
+
     HWND GetHwnd() const { return m_hwnd; }
     bool IsExcludedFromCapture() const { return m_excludedFromCapture; }
 
@@ -60,6 +63,14 @@ private:
     bool m_excludedFromCapture = false;
     bool m_trayIconAdded = false;
     bool m_hotkeysRegistered = false;
+    struct Click
+    {
+        POINT position;
+        ULONGLONG time;
+    };
+    std::array<Click, std::tuple_size_v<ClickRipples>> m_clicks = {};
+    size_t m_nextClick = 0;
+    bool m_rippleEnabled = true;
     bool m_paused = false;
     bool m_inverted = false;
     bool m_shadowsEnabled = true;

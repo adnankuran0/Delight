@@ -9,6 +9,8 @@ Masaüstünü **DXGI Desktop Duplication** ile GPU üzerinde sıfır kopyalamayl
 - **Kendi kendini yakalamayı engelleme**: `SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE)` sayesinde overlay gözle görünür ama ekran yakalamaya girmez (geri besleme döngüsü oluşmaz).
 - **HLSL Shader (`shaders/delight.hlsl`)**: Çok ölçekli Scharr filtresiyle yüzey normali çıkarır, imlecin üzerinde sanal bir 3B ışık (diffuse + Blinn-Phong specular + yumuşak radial geçiş) uygular.
 
+- **GPU dalga simülasyonu** her tıklama için 320 × 320 piksellik alanı 128 × 128 hücrede işler. Her tıklamada engel haritası bir kez hazırlanır. İnce yazı çizgilerinin etkisi yalnızca bu haritada filtrelenir. Yansıma sınırları 0,63–0,77 geçiş aralığı veya belirgin yerel yükseklik farkı kullanılarak her hücrede ofsetsiz belirlenir. Üç bağımsız alan 70 Hz sabit zaman adımıyla güncellenir. Etkin dalga yokken simülasyon çizim çağrısı yapılmaz.
+
 ## Derleme
 
 Visual Studio 2022 + CMake ile:
@@ -39,6 +41,7 @@ Sistem tepsisindeki simgeye sağ tıklayarak veya aşağıdaki kısayollarla kon
 | `Ctrl + Alt + P` | Duraklat / Devam et |
 | `Ctrl + Alt + M` | Işık modunu değiştir (Doğal Satin / Stüdyo Işık / Fırçalanmış Metal) |
 | `Ctrl + Alt + S` | Gölgeleri aç / kapat |
+| `Ctrl + Alt + F` | Tıklama dalgasını aç / kapat (varsayılan olarak açık). Sol veya sağ tıklamada yüzeyi geçici olarak alçaltan tek bir halka yayılır ve 1,2 saniye içinde sönümlenir. Son üç tıklamanın dalgaları aynı anda görünebilir. |
 | `Ctrl + Alt + I` | Heightmap yüksekliğini ters çevir |
 | `Ctrl + Alt + R` | `shaders/delight.hlsl` dosyasını canlı yeniden yükle |
 | `Ctrl + Alt + ↑ / ↓` | Işık yarıçapını artır / azalt (`100–600 px`) |

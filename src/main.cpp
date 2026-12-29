@@ -202,11 +202,16 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int)
             cy = static_cast<float>(pt.y - monitorRect.top);
         }
 
-        const int framesToRender = 5;
+        const int framesToRender = 23;
         for (int i = 0; i < framesToRender; ++i)
         {
             capture.AcquireFrame(0);
-            renderer.RenderFrame(capture.GetSRV(), cx, cy, capture.HasFrame(), params);
+            // Exercise three overlapping ripples and return to normal lighting.
+            const float progress = static_cast<float>(i) / (framesToRender - 1);
+            renderer.RenderFrame(capture.GetSRV(), cx, cy, capture.HasFrame(), params,
+                                 ClickRipples{{ { cx, cy, progress },
+                                                { cx + 32, cy, progress },
+                                                { cx, cy + 32, progress } }});
         }
 
         char rectBuf[128];
@@ -282,7 +287,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int)
             cx,
             cy,
             cursorOnMonitor && capture.HasFrame(),
-            params
+            params, window.GetRipples()
         );
     }
 

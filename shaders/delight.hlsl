@@ -19,6 +19,7 @@ cbuffer LightParams : register(b0)
     float  shadowSoftness;
     float  metallic;
     float  _pad;
+    float4 ripples[3]; // xy: click position, z: progress, w: CPU generation (unused)
 };
 
 static const float PI = 3.14159265359;
@@ -104,6 +105,123 @@ float ExtractSmartHeight(float3 rgb)
     return (invertHeight > 0.5) ? (1.0 - h) : h;
 }
 
+cbuffer WaveStep : register(b1)
+{
+    float2 waveCenter;
+    uint waveStep;
+    float wavePadding;
+};
+
+Texture2D waveFields[3] : register(t2);
+static const float waveSpan = 320.0;
+
+float EdgeHeight(float2 pixel)
+{
+    return ExtractSmartHeight(sourceTex.SampleLevel(linearClamp, pixel / screenSize, 0).rgb);
+}
+
+// Cache a robust background estimate once per click. A trimmed mean of
+// bilinear samples rejects isolated ink and antialiasing without blurring the UI.
+float TerrainHeight(float2 p)
+{
+    float low = 1.0, high = 0.0, sum = 0.0;
+    [unroll]
+    for (int y = -1; y <= 1; ++y)
+    {
+        [unroll]
+        for (int x = -1; x <= 1; ++x)
+        {
+            float h = EdgeHeight(p + float2(x, y) * 2.25);
+            low = min(low, h);
+            high = max(high, h);
+            sum += h;
+        }
+    }
+    float mean = (sum - low - high) / 7.0;
+    float coverage = (mean - low) / max(high - low, 0.001);
+    return lerp(low, high, smoothstep(0.20, 0.80, coverage));
+}
+
+// Zero flux across a solid boundary reflects the arriving front locally.
+float WaveFlux(float4 center, float4 neighbor)
+{
+    return (neighbor.r - center.r) * min(center.b, neighbor.b);
+}
+
+// Mid-tone icons can contrast strongly with the taskbar without reaching 0.7.
+float BarrierConfidence(float h, float base)
+{
+    float side = smoothstep(0.63, 0.77, h);
+    float source = smoothstep(0.63, 0.77, base);
+    float contrast = abs(h - base);
+    float contour = abs(side - source) * smoothstep(0.04, 0.14, contrast);
+    return max(contour, smoothstep(0.22, 0.38, contrast));
+}
+
+// RG = displacement and velocity, B = open cell, A = smoothed inward energy fraction.
+float4 PSWave(FullscreenVSOut input) : SV_Target
+{
+    float2 local = (input.uv - 0.5) * waveSpan;
+    if (waveStep == 0)
+    {
+        return float4(TerrainHeight(waveCenter + local), 0, 0, 0);
+    }
+    if (waveStep == 1)
+    {
+        float base = heightTex.SampleLevel(linearClamp, float2(0.5, 0.5), 0).r;
+        float terrain = heightTex.SampleLevel(linearClamp, input.uv, 0).r;
+        // Test the current cell without expanding the obstacle.
+        float boundary = BarrierConfidence(terrain, base);
+        float permeability = 1.0 - step(0.5, boundary);
+        // Clip the source footprint against thin walls before propagation.
+        float pulse = 0.0;
+        [branch] if (dot(local, local) < 625.0 && permeability > 0.0)
+        {
+            pulse = exp(-dot(local, local) / 80.0);
+            [unroll]
+            for (int j = 1; j < 16; ++j)
+            {
+                float2 uv = 0.5 + (local / waveSpan) * (j / 16.0);
+                float h = heightTex.Load(int3(uv * 128.0, 0)).r;
+                if (BarrierConfidence(h, base) >= 0.5)
+                    pulse = 0.0;
+            }
+        }
+        return float4(pulse * permeability, 0.0, permeability, 0.0);
+    }
+
+    int3 p = int3(input.pos.xy, 0);
+    float4 state = heightTex.Load(p);
+    float4 left = heightTex.Load(p, int2(-1, 0));
+    float4 right = heightTex.Load(p, int2(1, 0));
+    float4 up = heightTex.Load(p, int2(0, -1));
+    float4 down = heightTex.Load(p, int2(0, 1));
+    float flux = WaveFlux(state, left) + WaveFlux(state, right)
+               + WaveFlux(state, up) + WaveFlux(state, down);
+    // A diagonal link must not bypass either adjacent wall.
+    float diagonal = WaveFlux(state, heightTex.Load(p, int2(-1, -1))) * min(left.b, up.b)
+                   + WaveFlux(state, heightTex.Load(p, int2(1, -1))) * min(right.b, up.b)
+                   + WaveFlux(state, heightTex.Load(p, int2(-1, 1))) * min(left.b, down.b)
+                   + WaveFlux(state, heightTex.Load(p, int2(1, 1))) * min(right.b, down.b);
+    flux = (4.0 * flux + diagonal) / 6.0;
+    // Suppress grid-scale ringing without transferring velocity through walls.
+    float viscosity = (left.g - state.g) * left.b + (right.g - state.g) * right.b
+                    + (up.g - state.g) * up.b + (down.g - state.g) * down.b;
+    float velocity = (state.g + 0.36 * flux + 0.035 * viscosity * state.b) * 0.996;
+    float displacement = state.r + velocity;
+    float absorb = 1.0 - smoothstep(135.0, 160.0, max(abs(local.x), abs(local.y)));
+    // Energy flux is proportional to -velocity * gradient. Only amplify
+    // motion returning toward the source, never a time-delayed copy.
+    float2 gradient = 0.5 * float2(WaveFlux(state, right) - WaveFlux(state, left),
+                                   WaveFlux(state, down) - WaveFlux(state, up));
+    float2 radial = local * rsqrt(dot(local, local) + 64.0);
+    float speed = 0.5 * (velocity + state.g);
+    float energy = speed * speed + 0.36 * dot(gradient, gradient);
+    float inward = saturate(1.2 * speed * dot(gradient, radial) / (energy + 0.000035));
+    float reflection = lerp(state.a, inward, 0.24);
+    return float4(displacement * absorb, velocity * absorb, state.b, reflection);
+}
+
 // Pass 1: Extract smart perceptual height + opponent chroma + horizontal dual-sigma Gaussian blur
 // .r = fine blur height (calm, tactile normals)
 // .g = wide blur height (creamy, spike-free soft shadows)
@@ -146,6 +264,23 @@ float4 PSExtractBlurH(FullscreenVSOut input) : SV_Target
     return float4(fineSum / fineW, softSum / softW, uSum / fineW, vSum / fineW);
 }
 
+float WaveDepth(Texture2D field, float2 pixel, float4 click)
+{
+    [branch] if (click.z >= 1.0)
+        return 0.0;
+    float2 uv = (pixel - click.xy) / waveSpan + 0.5;
+    [branch] if (any(abs(uv - 0.5) >= 0.5))
+        return 0.0;
+    // Interpolate the two most recent steps for displays faster than 70 Hz.
+    float4 state = field.SampleLevel(linearClamp, uv, 0);
+    float wave = state.x - state.y * (1.0 - frac(click.z * 84.0));
+    float fade = smoothstep(0.0, 0.075, click.z) * (1.0 - smoothstep(0.53, 1.0, click.z));
+    // Smooth the zero crossing without clipping weak reflected crests.
+    float crest = max(wave, 0.0);
+    float depth = crest * crest / (crest + 0.006) * lerp(1.68, 2.65, state.a);
+    return depth * rsqrt(1.0 + depth * depth / (0.32 * 0.32)) * fade;
+}
+
 // Pass 2: Vertical dual-sigma Gaussian blur on tempHeightTex
 float4 PSBlurV(FullscreenVSOut input) : SV_Target
 {
@@ -178,7 +313,14 @@ float4 PSBlurV(FullscreenVSOut input) : SV_Target
         softW   += ws;
     }
 
-    return float4(fineSum / fineW, softSum / softW, uSum / fineW, vSum / fineW);
+    float2 heights = float2(fineSum / fineW, softSum / softW);
+    float2 pixel = patchOrigin + input.uv * patchSize;
+    float depression = WaveDepth(waveFields[0], pixel, ripples[0])
+             + WaveDepth(waveFields[1], pixel, ripples[1])
+             + WaveDepth(waveFields[2], pixel, ripples[2]);
+    // Limit excessive slopes where multiple clicks overlap.
+    heights -= depression * rsqrt(1.0 + 2.0 * depression * depression);
+    return float4(heights, uSum / fineW, vSum / fineW);
 }
 
 VSOut VSMain(uint vid : SV_VertexID)

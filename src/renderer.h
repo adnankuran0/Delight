@@ -6,6 +6,8 @@
 #include <wrl/client.h>
 #include <string>
 
+#include "click_ripple.h"
+
 struct LightParams
 {
     float radius;
@@ -51,7 +53,8 @@ public:
         float cursorX,
         float cursorY,
         bool active,
-        const LightParams& params
+        const LightParams& params,
+        const ClickRipples& ripples = {}
     );
 
     ID3D11Device* GetDevice() const { return m_device.Get(); }
@@ -61,7 +64,7 @@ public:
     {
         return m_vsFullscreen != nullptr &&
                m_psExtractBlurH != nullptr &&
-               m_psBlurV != nullptr &&
+               m_psBlurV != nullptr && m_psWave != nullptr &&
                m_vs != nullptr &&
                m_ps != nullptr;
     }
@@ -94,6 +97,18 @@ private:
     Microsoft::WRL::ComPtr<ID3D11SamplerState> m_sampler;
     Microsoft::WRL::ComPtr<ID3D11BlendState> m_blendState;
     Microsoft::WRL::ComPtr<ID3D11RasterizerState> m_rasterState;
+
+    struct WaveGrid
+    {
+        Microsoft::WRL::ComPtr<ID3D11RenderTargetView> targets[2];
+        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> views[2];
+        UINT generation = 0;
+        UINT steps = 0;
+    };
+    std::array<WaveGrid, std::tuple_size_v<ClickRipples>> m_waves;
+    Microsoft::WRL::ComPtr<ID3D11PixelShader> m_psWave;
+    Microsoft::WRL::ComPtr<ID3D11Buffer> m_waveCB;
+    void UpdateWaves(ID3D11ShaderResourceView* desktop, const ClickRipples& ripples);
 
     UINT m_width = 0;
     UINT m_height = 0;

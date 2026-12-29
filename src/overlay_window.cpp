@@ -15,6 +15,8 @@ namespace
     constexpr UINT kMenuExit = 1005;
     constexpr UINT kMenuToggleShadows = 1006;
 
+    constexpr UINT kMenuRipple = 1007;
+    constexpr int kHotkeyRipple = 15;
     constexpr int kHotkeyQuit = 1;
     constexpr int kHotkeyPause = 2;
     constexpr int kHotkeyPreset = 3;
@@ -178,6 +180,7 @@ bool OverlayWindow::RegisterHotkeys()
     RegisterHotKey(m_hwnd, kHotkeyRadiusDown, mods, VK_DOWN);
     RegisterHotKey(m_hwnd, kHotkeyStrengthUp, mods, VK_RIGHT);
     RegisterHotKey(m_hwnd, kHotkeyStrengthDown, mods, VK_LEFT);
+    RegisterHotKey(m_hwnd, kHotkeyRipple, mods, 'F');
     RegisterHotKey(m_hwnd, kHotkeyShadows, mods, 'S');
     RegisterHotKey(m_hwnd, kHotkeyShadowUp, mods, VK_PRIOR);
     RegisterHotKey(m_hwnd, kHotkeyShadowDown, mods, VK_NEXT);
@@ -204,6 +207,7 @@ void OverlayWindow::UnregisterHotkeys()
     UnregisterHotKey(m_hwnd, kHotkeyRadiusDown);
     UnregisterHotKey(m_hwnd, kHotkeyStrengthUp);
     UnregisterHotKey(m_hwnd, kHotkeyStrengthDown);
+    UnregisterHotKey(m_hwnd, kHotkeyRipple);
     UnregisterHotKey(m_hwnd, kHotkeyShadows);
     UnregisterHotKey(m_hwnd, kHotkeyShadowUp);
     UnregisterHotKey(m_hwnd, kHotkeyShadowDown);
@@ -216,11 +220,30 @@ void OverlayWindow::UnregisterHotkeys()
 void OverlayWindow::SetPausedState(bool paused)
 {
     m_paused = paused;
+    m_clicks = {};
 }
 
 void OverlayWindow::SetInvertState(bool inverted)
 {
     m_inverted = inverted;
+}
+
+ClickRipples OverlayWindow::GetRipples() const
+{
+    constexpr ULONGLONG durationMs = 1200;
+    const auto now = GetTickCount64();
+    ClickRipples ripples{};
+    for (size_t i = 0; i < m_clicks.size(); ++i)
+    {
+        const auto& click = m_clicks[i];
+        const auto elapsed = now - click.time;
+        if (click.time && elapsed < durationMs)
+        {
+            ripples[i] = { static_cast<float>(click.position.x), static_cast<float>(click.position.y),
+                           static_cast<float>(elapsed) / durationMs, static_cast<unsigned int>(click.time) };
+        }
+    }
+    return ripples;
 }
 
 void OverlayWindow::SetShadowsState(bool enabled)
@@ -238,6 +261,7 @@ void OverlayWindow::ShowTrayMenu()
 
     AppendMenuW(menu, MF_STRING | (m_paused ? MF_CHECKED : 0), kMenuTogglePause, L"Duraklat / Devam Et (Ctrl+Alt+P)");
     AppendMenuW(menu, MF_STRING, kMenuCyclePreset, L"Işık Modunu Değiştir (Ctrl+Alt+M)");
+    AppendMenuW(menu, MF_STRING | (m_rippleEnabled ? MF_CHECKED : 0), kMenuRipple, L"Tıklama dalgası (Ctrl+Alt+F)");
     AppendMenuW(menu, MF_STRING | (m_shadowsEnabled ? MF_CHECKED : 0), kMenuToggleShadows, L"Gölgeler (Ctrl+Alt+S)");
     AppendMenuW(menu, MF_STRING | (m_inverted ? MF_CHECKED : 0), kMenuInvertHeight, L"Yüksekliği Ters Çevir (Ctrl+Alt+I)");
     AppendMenuW(menu, MF_STRING, kMenuReloadShader, L"Shader Yeniden Yükle (Ctrl+Alt+R)");
@@ -280,6 +304,36 @@ LRESULT OverlayWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam
 {
     switch (msg)
     {
+    case WM_CREATE:
+    {
+        RAWINPUTDEVICE mouse = { 1, 2, RIDEV_INPUTSINK, hwnd };
+        if (!RegisterRawInputDevices(&mouse, 1, sizeof(mouse)))
+            m_rippleEnabled = false;
+        return 0;
+    }
+    case WM_INPUT:
+    {
+        if (m_rippleEnabled && !m_paused)
+        {
+            RAWINPUT input = {};
+            UINT size = sizeof(input);
+            if (GetRawInputData(reinterpret_cast<HRAWINPUT>(lParam), RID_INPUT, &input,
+                                &size, sizeof(RAWINPUTHEADER)) == sizeof(input) &&
+                input.header.dwType == RIM_TYPEMOUSE &&
+                (input.data.mouse.usButtonFlags & (RI_MOUSE_LEFT_BUTTON_DOWN | RI_MOUSE_RIGHT_BUTTON_DOWN)))
+            {
+                DWORD pos = GetMessagePos();
+                POINT point = { static_cast<short>(LOWORD(pos)), static_cast<short>(HIWORD(pos)) };
+                RECT bounds = {};
+                if (ScreenToClient(hwnd, &point) && GetClientRect(hwnd, &bounds) && PtInRect(&bounds, point))
+                {
+                    m_clicks[m_nextClick] = { point, GetTickCount64() };
+                    m_nextClick = (m_nextClick + 1) % m_clicks.size();
+                }
+            }
+        }
+        return DefWindowProcW(hwnd, msg, wParam, lParam);
+    }
     case WM_NCHITTEST:
         return HTNOWHERE;
 
@@ -297,6 +351,7 @@ LRESULT OverlayWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam
             case kHotkeyRadiusDown:   m_onAction(AppAction::RadiusDown); break;
             case kHotkeyStrengthUp:   m_onAction(AppAction::StrengthUp); break;
             case kHotkeyStrengthDown: m_onAction(AppAction::StrengthDown); break;
+            case kHotkeyRipple:       m_rippleEnabled = !m_rippleEnabled; m_clicks = {}; break;
             case kHotkeyShadows:      m_onAction(AppAction::ToggleShadows); break;
             case kHotkeyShadowUp:     m_onAction(AppAction::ShadowUp); break;
             case kHotkeyShadowDown:   m_onAction(AppAction::ShadowDown); break;
@@ -321,6 +376,7 @@ LRESULT OverlayWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam
             {
             case kMenuTogglePause:  m_onAction(AppAction::TogglePause); break;
             case kMenuCyclePreset:  m_onAction(AppAction::CyclePreset); break;
+            case kMenuRipple:        m_rippleEnabled = !m_rippleEnabled; m_clicks = {}; break;
             case kMenuToggleShadows: m_onAction(AppAction::ToggleShadows); break;
             case kMenuInvertHeight: m_onAction(AppAction::ToggleInvertHeight); break;
             case kMenuReloadShader: m_onAction(AppAction::ReloadShader); break;

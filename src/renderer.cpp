@@ -7,6 +7,14 @@ using Microsoft::WRL::ComPtr;
 
 namespace
 {
+    constexpr UINT kWaveRes = 128;
+    struct WaveStep
+    {
+        float x, y;
+        UINT step;
+        float padding;
+    };
+
     constexpr UINT kHeightPatchRes = 512;
 
     struct alignas(16) LightParamsCB
@@ -30,9 +38,10 @@ namespace
         float shadowSoftness;
         float metallic;
         float pad;
+        ClickRipples ripples;
     };
 
-    static_assert(sizeof(LightParamsCB) == 96, "LightParamsCB must be 96 bytes");
+    static_assert(sizeof(LightParamsCB) == 144, "LightParamsCB must be 144 bytes");
     static_assert(sizeof(LightParamsCB) % 16 == 0, "LightParamsCB must be 16-byte aligned");
 
     constexpr LightingPreset kPresets[] = {
@@ -251,6 +260,25 @@ bool Renderer::InitializeSwapChainAndDComp(HWND hwnd, UINT width, UINT height)
         return false;
     }
 
+    hmDesc.Width = hmDesc.Height = kWaveRes;
+    for (auto& grid : m_waves)
+    {
+        for (int i = 0; i < 2; ++i)
+        {
+            ComPtr<ID3D11Texture2D> texture;
+            if (FAILED(m_device->CreateTexture2D(&hmDesc, nullptr, &texture)) ||
+                FAILED(m_device->CreateRenderTargetView(texture.Get(), nullptr, &grid.targets[i])) ||
+                FAILED(m_device->CreateShaderResourceView(texture.Get(), nullptr, &grid.views[i])))
+                return false;
+        }
+    }
+    D3D11_BUFFER_DESC waveDesc = {};
+    waveDesc.ByteWidth = sizeof(WaveStep);
+    waveDesc.Usage = D3D11_USAGE_DEFAULT;
+    waveDesc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+    if (FAILED(m_device->CreateBuffer(&waveDesc, nullptr, &m_waveCB)))
+        return false;
+
     // Create constant buffer, sampler, blend state, and rasterizer state.
     D3D11_BUFFER_DESC cbDesc = {};
     cbDesc.ByteWidth = sizeof(LightParamsCB);
@@ -328,10 +356,11 @@ bool Renderer::LoadShaders(std::string* outError)
 
     const std::wstring shaderPath = ResolveShaderPath();
 
-    ComPtr<ID3DBlob> vsFullBlob, psHBlob, psVBlob, vsMainBlob, psMainBlob;
+    ComPtr<ID3DBlob> vsFullBlob, psHBlob, psVBlob, waveBlob, vsMainBlob, psMainBlob;
     if (!CompileShaderEntry(shaderPath, "VSFullscreen", "vs_5_0", vsFullBlob, outError) ||
         !CompileShaderEntry(shaderPath, "PSExtractBlurH", "ps_5_0", psHBlob, outError) ||
         !CompileShaderEntry(shaderPath, "PSBlurV", "ps_5_0", psVBlob, outError) ||
+        !CompileShaderEntry(shaderPath, "PSWave", "ps_5_0", waveBlob, outError) ||
         !CompileShaderEntry(shaderPath, "VSMain", "vs_5_0", vsMainBlob, outError) ||
         !CompileShaderEntry(shaderPath, "PSMain", "ps_5_0", psMainBlob, outError))
     {
@@ -339,11 +368,12 @@ bool Renderer::LoadShaders(std::string* outError)
     }
 
     ComPtr<ID3D11VertexShader> newVSFull, newVS;
-    ComPtr<ID3D11PixelShader> newPSH, newPSV, newPS;
+    ComPtr<ID3D11PixelShader> newPSH, newPSV, newWave, newPS;
 
     if (FAILED(m_device->CreateVertexShader(vsFullBlob->GetBufferPointer(), vsFullBlob->GetBufferSize(), nullptr, &newVSFull)) ||
         FAILED(m_device->CreatePixelShader(psHBlob->GetBufferPointer(), psHBlob->GetBufferSize(), nullptr, &newPSH)) ||
         FAILED(m_device->CreatePixelShader(psVBlob->GetBufferPointer(), psVBlob->GetBufferSize(), nullptr, &newPSV)) ||
+        FAILED(m_device->CreatePixelShader(waveBlob->GetBufferPointer(), waveBlob->GetBufferSize(), nullptr, &newWave)) ||
         FAILED(m_device->CreateVertexShader(vsMainBlob->GetBufferPointer(), vsMainBlob->GetBufferSize(), nullptr, &newVS)) ||
         FAILED(m_device->CreatePixelShader(psMainBlob->GetBufferPointer(), psMainBlob->GetBufferSize(), nullptr, &newPS)))
     {
@@ -354,9 +384,61 @@ bool Renderer::LoadShaders(std::string* outError)
     m_vsFullscreen = std::move(newVSFull);
     m_psExtractBlurH = std::move(newPSH);
     m_psBlurV = std::move(newPSV);
+    m_psWave = std::move(newWave);
     m_vs = std::move(newVS);
     m_ps = std::move(newPS);
     return true;
+}
+
+void Renderer::UpdateWaves(ID3D11ShaderResourceView* desktop, const ClickRipples& ripples)
+{
+    ID3D11ShaderResourceView* outputs[3] = {};
+    ID3D11ShaderResourceView* empty = nullptr;
+    D3D11_VIEWPORT viewport = { 0, 0, kWaveRes, kWaveRes, 0, 1 };
+    bool running = false;
+    for (size_t i = 0; i < m_waves.size(); ++i)
+    {
+        const auto& click = ripples[i];
+        auto& grid = m_waves[i];
+        if (click.progress >= 1.0f)
+        {
+            grid.steps = 0;
+            continue;
+        }
+        if (grid.generation != click.generation)
+        {
+            grid.generation = click.generation;
+            grid.steps = 0;
+        }
+
+        // Fixed 70 Hz simulation. Limit catch-up work after a stalled frame.
+        // Cache terrain, then initialize the pulse before advancing time.
+        const UINT target = 2 + static_cast<UINT>(click.progress * 84);
+        if (grid.steps < target && !running)
+        {
+            running = true;
+            m_context->RSSetViewports(1, &viewport);
+            m_context->PSSetShader(m_psWave.Get(), nullptr, 0);
+            m_context->PSSetConstantBuffers(1, 1, m_waveCB.GetAddressOf());
+            m_context->PSSetShaderResources(0, 1, &desktop);
+        }
+        for (int n = 0; n < 5 && grid.steps < target; ++n)
+        {
+            const WaveStep step = { click.x, click.y, grid.steps, 0 };
+            m_context->UpdateSubresource(m_waveCB.Get(), 0, nullptr, &step, 0, 0);
+            const UINT dst = grid.steps % 2;
+            m_context->OMSetRenderTargets(1, grid.targets[dst].GetAddressOf(), nullptr);
+            if (grid.steps)
+                m_context->PSSetShaderResources(1, 1, grid.views[1 - dst].GetAddressOf());
+            m_context->Draw(3, 0);
+            m_context->PSSetShaderResources(1, 1, &empty);
+            ++grid.steps;
+        }
+        outputs[i] = grid.views[(grid.steps - 1) % 2].Get();
+    }
+    if (running)
+        m_context->OMSetRenderTargets(0, nullptr, nullptr);
+    m_context->PSSetShaderResources(2, 3, outputs);
 }
 
 void Renderer::RenderFrame(
@@ -364,7 +446,8 @@ void Renderer::RenderFrame(
     float cursorX,
     float cursorY,
     bool active,
-    const LightParams& params)
+    const LightParams& params,
+    const ClickRipples& ripples)
 {
     if (!m_context || !m_rtv || !m_swapChain)
     {
@@ -377,7 +460,7 @@ void Renderer::RenderFrame(
     const bool ready = active && desktopSRV && m_cb &&
                        m_tempHeightRTV && m_heightRTV &&
                        m_tempHeightSRV && m_heightSRV &&
-                       m_vsFullscreen && m_psExtractBlurH && m_psBlurV &&
+                       m_vsFullscreen && m_psExtractBlurH && m_psBlurV && m_psWave && m_waveCB &&
                        m_vs && m_ps;
 
     if (ready)
@@ -411,6 +494,7 @@ void Renderer::RenderFrame(
             cb.shadowStrength = params.shadowsEnabled ? params.shadowStrength : 0.0f;
             cb.shadowLength = params.shadowLength;
             cb.shadowSoftness = params.shadowSoftness;
+            cb.ripples = ripples;
             cb.metallic = params.metallic;
             std::memcpy(mapped.pData, &cb, sizeof(cb));
             m_context->Unmap(m_cb.Get(), 0);
@@ -440,12 +524,18 @@ void Renderer::RenderFrame(
         m_context->PSSetShaderResources(0, 1, &desktopSRV);
         m_context->Draw(3, 0);
 
+        UpdateWaves(desktopSRV, ripples);
+        m_context->RSSetViewports(1, &patchVP);
+
         // Pass 2: Dual-sigma vertical Gaussian blur into m_heightTex
         m_context->PSSetShaderResources(0, 2, nullSRVs);
         m_context->OMSetRenderTargets(1, m_heightRTV.GetAddressOf(), nullptr);
         m_context->PSSetShader(m_psBlurV.Get(), nullptr, 0);
         m_context->PSSetShaderResources(0, 1, m_tempHeightSRV.GetAddressOf());
         m_context->Draw(3, 0);
+
+        ID3D11ShaderResourceView* noWaves[3] = {};
+        m_context->PSSetShaderResources(2, 3, noWaves);
 
         // Pass 3: Smooth normals + soft cast shadows + DirectComposition composite
         m_context->PSSetShaderResources(0, 2, nullSRVs);
