@@ -16,7 +16,7 @@ namespace
         float padding;
     };
 
-    constexpr UINT kHeightPatchRes = 512;
+    constexpr UINT kHeightPatchRes = 384;
 
     struct alignas(16) LightParamsCB
     {

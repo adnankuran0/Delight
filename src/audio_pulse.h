@@ -9,16 +9,19 @@
 #include <cmath>
 
 #include <chrono>
+#include <atomic>
+#include <thread>
 
 // 20 ms trailing asymmetric Hann window, updated every 2 ms. No lookahead.
-// Only the first five DFT bins are needed (50, 100, 150, 200, 250 Hz).
+// Track kick fundamentals through 250 Hz and use 300 Hz as a guard band.
 struct BassVisualizer
 {
     static constexpr int size = 120;
+    static constexpr int bins = 6;
     struct Stereo { float l = 0, r = 0; };
     struct Kernel
     {
-        float cosine[5][size], sine[5][size];
+        float cosine[bins][size], sine[bins][size];
         Kernel()
         {
             for (int i = 0; i < size; ++i)
@@ -26,7 +29,7 @@ struct BassVisualizer
                 const float phase = 6.2831853f * i / size;
                 const float window = 2 * (1 - std::cos(phase)) / size *
                                      (0.10f + 1.80f * i / size);
-                for (int b = 0; b < 5; ++b)
+                for (int b = 0; b < bins; ++b)
                 {
                     cosine[b][i] = window * std::cos((b+1)*phase);
                     sine[b][i] = window * std::sin((b+1)*phase);
@@ -36,16 +39,19 @@ struct BassVisualizer
     };
     Stereo ring[size]{}, sum{}, filtered{};
     int count = 0, pos = 0;
-    float floor[5]{}, recent[5]{};
+    float floor[bins]{}, recent[bins]{};
 
     float bassPeak = 0, visual = 0;
     float envelope = 0, sustained = 0;
 
     void FollowBass(const float* energy, float rise)
     {
-        const float bass = energy[0] + 0.80f*energy[1] + 0.24f*energy[2];
-        const float backing = floor[0] + 0.80f*floor[1] + 0.24f*floor[2];
-        const float weight = bass / (bass + 0.85f*(energy[3]+energy[4]) + 0.0008f);
+        const auto bodyEnergy = [](const float* band) {
+            return band[0] + 0.80f*band[1] + 0.72f*band[2] + 0.64f*band[3] + 0.30f*band[4];
+        };
+        const float bass = bodyEnergy(energy);
+        const float backing = bodyEnergy(floor);
+        const float weight = bass / (bass + 0.85f*energy[5] + 0.0008f);
         const float level = std::max(0.0f, bass - 0.0006f) * weight;
 
         // Slow gain recovery (~1.5 s) preserves differences between adjacent hits.
@@ -59,7 +65,7 @@ struct BassVisualizer
         float power = 0;
         for (const auto& x : ring) power += x.l*x.l + x.r*x.r;
         const float rms = std::sqrt(power / (2 * size));
-        const float presence = std::clamp((bass / (rms + 0.0001f) - 0.35f) * 1.6f, 0.0f, 1.0f);
+        const float presence = std::clamp((bass / (rms + 0.0001f) - 0.42f) * 1.8f, 0.0f, 1.0f);
         const float target = presence * std::min(1.0f, 0.28f*body + 0.62f*accent + 1.15f*attack);
 
         // Attack ~2.5 ms, release ~52 ms, independent of display frame rate.
@@ -87,8 +93,8 @@ struct BassVisualizer
         if (pos % 12) return;
 
         static const Kernel kernel;
-        float energy[5], flux[5];
-        for (int b = 0; b < 5; ++b)
+        float energy[bins], flux[bins];
+        for (int b = 0; b < bins; ++b)
         {
             Stereo re{}, im{};
             int j = pos;
@@ -108,7 +114,8 @@ struct BassVisualizer
             recent[b] += 0.20f * (magnitude - recent[b]);
             floor[b] += 0.018f * (magnitude - floor[b]);
         }
-        const float rise = flux[0]*0.45f + flux[1] + flux[2]*0.7f;
+        const float rise = flux[0]*0.45f + flux[1] + flux[2]*0.95f +
+                           flux[3]*0.95f + flux[4]*0.65f;
         FollowBass(energy, rise);
 
     }
@@ -126,11 +133,11 @@ class AudioPulse
     std::wstring endpoint;
     bool initialized = false;
 
-    bool Connect()
+    bool Connect(HANDLE packet)
     {
         if (!initialized)
         {
-            if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) return false;
+            if (FAILED(CoInitializeEx(nullptr, COINIT_MULTITHREADED))) return false;
             initialized = true;
         }
         if (!devices && FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr,
@@ -150,10 +157,12 @@ class AudioPulse
             reinterpret_cast<void**>(client.GetAddressOf())))) return false;
 
         WAVEFORMATEX format{WAVE_FORMAT_IEEE_FLOAT, 2, 48000, 384000, 8, 32, 0};
-        const DWORD flags = AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM;
+        const DWORD flags = AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM |
+                            AUDCLNT_STREAMFLAGS_EVENTCALLBACK;
         return SUCCEEDED(client->Initialize(AUDCLNT_SHAREMODE_SHARED, flags, 2000000,
                                            0, &format, nullptr)) &&
                SUCCEEDED(client->GetService(IID_PPV_ARGS(&capture))) &&
+               SUCCEEDED(client->SetEventHandle(packet)) &&
                SUCCEEDED(client->Start());
     }
 
@@ -202,21 +211,95 @@ public:
 
     bool Active() const { return capture != nullptr; }
 
-    float Update()
+    struct Levels { float pulse, bass; };
+
+    Levels Update(HANDLE packet)
     {
         const auto now = GetTickCount64();
-        if (now < retry) return 0;
-        if (((!capture || now >= checkDevice) && !Connect()) || !Read())
+        if (now < retry) return {};
+        if (((!capture || now >= checkDevice) && !Connect(packet)) || !Read())
         {
             Close();
             devices.Reset();
             retry = now + 2000;
-            return 0;
+            return {};
         }
         if (now >= checkDevice) checkDevice = now + 2000;
         const auto time = Clock::now();
         // Fade when playback stops without sending silent frames.
         const float gap = std::chrono::duration<float>(time - lastPacket).count();
-        return detector.visual * std::exp(-std::max(0.0f, gap - 0.025f) / 0.040f);
+        const float decay = std::exp(-std::max(0.0f, gap - 0.025f) / 0.040f);
+        // Sustained bass still counts as activity after the visual adapts.
+        return {detector.visual * decay, detector.envelope * decay};
+    }
+};
+
+// The worker owns the COM objects for their entire lifetime. The render
+// thread reads only the latest envelope and waits for an onset when idle.
+class AudioWorker
+{
+    HANDLE stop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    HANDLE packet = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    HANDLE onset = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    std::thread worker;
+    std::atomic<float> pulse{0.f};
+    std::atomic<bool> connected{false}, playing{false};
+
+    void Run()
+    {
+        AudioPulse audio;
+        HANDLE events[] = {stop, packet};
+        for (;;)
+        {
+            const auto levels = audio.Update(packet);
+            connected.store(audio.Active());
+            pulse.store(levels.pulse);
+            const bool active = levels.bass >= 0.03f;
+            if (!playing.exchange(active) && active) SetEvent(onset);
+            // A stopped stream may send no silent packets. Keep decaying
+            // the envelope, then wait longer for playback or a device change.
+            const DWORD timeout = levels.bass > 0.001f ? 10 : 500;
+            const DWORD result = WaitForMultipleObjects(2, events, FALSE, timeout);
+            if (result != WAIT_OBJECT_0 + 1 && result != WAIT_TIMEOUT) break;
+        }
+    }
+
+public:
+    bool Playing() const { return playing.load(); }
+
+    ~AudioWorker()
+    {
+        Close();
+        if (onset) CloseHandle(onset);
+        if (packet) CloseHandle(packet);
+        if (stop) CloseHandle(stop);
+    }
+
+    void Start()
+    {
+        if (worker.joinable() || !stop || !packet || !onset) return;
+        ResetEvent(stop);
+        worker = std::thread(&AudioWorker::Run, this);
+    }
+
+    void Close()
+    {
+        if (!worker.joinable()) return;
+        SetEvent(stop);
+        worker.join();
+        ResetEvent(onset);
+        ResetEvent(packet);
+        pulse.store(0.f);
+        playing.store(false);
+        connected.store(false);
+    }
+
+    bool Active() const { return connected.load(); }
+    float Pulse() const { return pulse.load(); }
+
+    void WaitForInput(DWORD timeout) const
+    {
+        MsgWaitForMultipleObjectsEx(worker.joinable() ? 1 : 0, &onset, timeout,
+                                    QS_ALLINPUT, MWMO_INPUTAVAILABLE);
     }
 };

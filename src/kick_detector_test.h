@@ -23,7 +23,7 @@ inline bool TestBassVisualizer(void (*WriteOutputLine)(const std::string&))
         WriteOutputLine("visual Hz=" + std::to_string(hz) + " first=" + std::to_string(first) +
             " second=" + std::to_string(second) + " held=" + std::to_string(held) +
             " quiet=" + std::to_string(quiet) + " silence=" + std::to_string(detector.visual));
-        if (hz > 500) return first < 0.1f && held < 0.05f;
+        if (hz > 500) return first < 0.03f && second < 0.03f && held < 0.03f;
         return first > 0.65f && second > 0.55f && held < 0.16f &&
                quiet < 0.06f && detector.visual < 0.01f;
     };
@@ -45,10 +45,11 @@ inline bool TestBassVisualizer(void (*WriteOutputLine)(const std::string&))
                         " kick=" + std::to_string(kick));
         return held < 0.08f && kick > 0.4f;
     };
-    const bool steadyOk = sustainedBass(35) && sustainedBass(60) && sustainedBass(80);
+    const bool steadyOk = sustainedBass(35) && sustainedBass(60) && sustainedBass(80) &&
+                          sustainedBass(160) && sustainedBass(200);
     const bool visualOk = steadyOk && follow(60) && follow(1000);
     // A steady sub, loud midrange and offbeat hats compete with the kick.
-    auto mixed = [WriteOutputLine](float gain)
+    auto mixed = [WriteOutputLine](float gain, float hz = 56.f)
     {
         BassVisualizer detector;
         float attack = 0, rest = 0;
@@ -60,7 +61,7 @@ inline bool TestBassVisualizer(void (*WriteOutputLine)(const std::string&))
             const int phase = i % 12000;
             const float t = phase / 48000.0f;
             const float kick = gain * std::exp(-t * 25) *
-                std::sin(6.2831853f * (56*t + 1.4f*(1-std::exp(-95*t))));
+                std::sin(6.2831853f * (hz*t + 1.4f*(1-std::exp(-95*t))));
             const float bed = 0.22f * std::sin(6.2831853f * 41*time) +
                 0.28f * std::sin(6.2831853f * 390*time) +
                 0.22f * std::sin(6.2831853f * 6000*time) * std::exp(-std::abs(t-0.125f)*180);
@@ -76,7 +77,7 @@ inline bool TestBassVisualizer(void (*WriteOutputLine)(const std::string&))
             if (i >= 12000 && phase == 11040) rest += detector.visual;
         }
         if (crossings) WriteOutputLine("visual 25% meanMs=" + std::to_string(totalDelay/(48.0f*crossings)));
-        WriteOutputLine("visual attack=" + std::to_string(attack/7) + " rest=" + std::to_string(rest/7));
+        WriteOutputLine("Hz=" + std::to_string(hz) + " hits=" + std::to_string(crossings) + " attack=" + std::to_string(attack/7) + " rest=" + std::to_string(rest/7));
 
         const bool contrast = gain > 0 ? attack - rest > 1.4f : std::abs(attack - rest) < 0.35f;
         return crossings == (gain > 0 ? 7 : 0) && contrast;
@@ -84,5 +85,8 @@ inline bool TestBassVisualizer(void (*WriteOutputLine)(const std::string&))
     const bool strongMix = mixed(0.26f);
     const bool quietMix = mixed(0.15f);
     const bool noKick = mixed(0);
-    return visualOk && strongMix && quietMix && noKick;
+    bool upperOk = true;
+    for (float hz : {120.f, 160.f, 200.f})
+        upperOk &= mixed(0.15f, hz);
+    return visualOk && strongMix && quietMix && noKick && upperOk;
 }

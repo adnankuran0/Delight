@@ -147,6 +147,7 @@ namespace
         Renderer renderer;
         DesktopCapture capture;
         RECT bounds{};
+        std::chrono::nanoseconds period{16666667};
     };
     using Displays = std::vector<std::unique_ptr<Display>>;
 
@@ -207,6 +208,11 @@ namespace
                 auto& capture = display->capture;
                 auto& window = display->window;
                 const RECT rect = desc.DesktopCoordinates;
+                DEVMODEW mode{};
+                mode.dmSize = sizeof(mode);
+                if (EnumDisplaySettingsW(desc.DeviceName, ENUM_CURRENT_SETTINGS, &mode) &&
+                    mode.dmDisplayFrequency > 1)
+                    display->period = std::chrono::nanoseconds(1000000000LL / mode.dmDisplayFrequency);
                 std::string error;
                 if (!renderer.CreateDevice(adapter.Get()) ||
                     !capture.Initialize(output.Get(), renderer.GetDevice(), renderer.GetContext()) ||
@@ -299,12 +305,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int)
     if (lpCmdLine && wcsstr(lpCmdLine, L"--audio-test"))
     {
         const bool detected = TestBassVisualizer(WriteOutputLine);
-        AudioPulse audio;
-        for (int i = 0; i < 20; ++i)
-        {
-            audio.Update();
-            Sleep(10);
-        }
+        AudioWorker audio;
+        audio.Start();
+        for (int i = 0; i < 200 && !audio.Active(); ++i) Sleep(10);
         WriteOutputLine(audio.Active() ? "loopback=OK" : "loopback=FAIL");
         if (!audio.Active() || !detected) return 11;
         audio.Close();
@@ -322,8 +325,10 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int)
     ULONGLONG retryAt = 0;
 
     OverlayWindow window;
+    bool redraw = true;
     auto onAction = [&](AppAction action)
     {
+        redraw = true;
         switch (action)
         {
         case AppAction::TogglePause:
@@ -418,8 +423,14 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int)
     window.RegisterHotkeys();
 
     IdleFade idle;
-    AudioPulse audio;
+    AudioWorker audio;
     LightMotion motion;
+    using Clock = std::chrono::steady_clock;
+    auto deadline = Clock::now();
+    HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+                                          TIMER_MODIFY_STATE | SYNCHRONIZE);
+    ULONGLONG animateUntil = 0;
+    ULONGLONG refreshAt = 0;
     MSG msg = {};
     bool running = true;
     while (running)
@@ -453,6 +464,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int)
         Display* next = tracking ? DisplayAt(displays, pt) : nullptr;
         if (next != active)
         {
+            redraw = true;
             const bool sleeping = idle.opacity == 0.f;
             idle = {};
             if (sleeping) idle.opacity = 0.f;
@@ -471,10 +483,30 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int)
         auto& capture = active->capture;
         const RECT& monitorRect = active->bounds;
         const auto now = GetTickCount64();
+        const auto frameStart = Clock::now();
         const bool full = FullscreenForeground();
-        const bool probe = now >= idle.sampleAt;
-        const bool acquire = !full && (idle.opacity > 0.f || probe || idle.fullscreen ||
-                                       pt.x != idle.cursor.x || pt.y != idle.cursor.y);
+        const bool moved = pt.x != idle.cursor.x || pt.y != idle.cursor.y;
+        const auto ripples = window.GetRipples(monitorRect);
+        const bool wave = std::any_of(ripples.begin(), ripples.end(),
+            [](const ClickRipple& ripple) { return ripple.progress < 1.f; });
+        if (!full && window.AudioEnabled()) audio.Start();
+        else audio.Close();
+        const float pulse = audio.Pulse();
+        const bool music = audio.Playing();
+        const bool waking = moved || redraw || wave || music || (idle.fullscreen && !full);
+
+        // Keep spring, color interpolation and the tail of each pulse smooth.
+        if (waking) animateUntil = now + 650;
+        if (pulse > 0.003f) animateUntil = std::max(animateUntil, now + 100);
+        const bool settled = !full && !idle.fullscreen && idle.opacity == 1.f &&
+                             now >= animateUntil && now - idle.activity < 10000;
+        if (settled && now < refreshAt)
+        {
+            audio.WaitForInput(6);
+            continue;
+        }
+        const bool probe = !waking && !full && now >= idle.sampleAt;
+        const bool acquire = !full && (idle.opacity > 0.f || probe || waking);
         const auto result = acquire ? capture.AcquireFrame(capture.HasFrame() ? 0 : 16)
                                     : CaptureResult::Timeout;
         if (result == CaptureResult::AccessLost || result == CaptureResult::Error)
@@ -486,7 +518,14 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int)
             continue;
         }
         if (probe) idle.sampleAt = now + 250;
-        idle.Update(now, pt, full, probe && !full && capture.ScreenChanged());
+        const bool changed = probe && capture.ScreenChanged();
+        // Keep live desktop content at vsync even with a stationary pointer.
+        if (changed) animateUntil = now + 400;
+        idle.Update(now, pt, full, waking || changed);
+        redraw = false;
+        refreshAt = now + 32;
+        if (settled && result == CaptureResult::Timeout && capture.HasFrame())
+            continue;
         if (idle.opacity == 0.f || (full && !capture.HasFrame()))
         {
             if (IsWindowVisible(active->window.GetHwnd()))
@@ -496,26 +535,17 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int)
                 idle.opacity = 0.f;
                 for (auto& display : displays) display->capture.Suspend();
             }
-            if (audio.Active()) audio.Close();
             motion = {};
-            MsgWaitForMultipleObjectsEx(0, nullptr, full ? 200 : 80, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+            audio.WaitForInput(full ? 200 : 80);
             continue;
         }
 
         LightParams frameParams = params;
         frameParams.effectOpacity *= idle.opacity * idle.opacity * (3.f - 2.f * idle.opacity);
         frameParams.rotation = capture.Rotation();
-        if (window.AudioEnabled())
-        {
-            const float pulse = audio.Update();
-            const float brightness = 1.0f - 0.82f * pulse;
-            frameParams.diffuseStrength *= brightness;
-            frameParams.specStrength *= brightness;
-        }
-        else if (audio.Active())
-        {
-            audio.Close();
-        }
+        const float brightness = 1.0f - 0.82f * pulse;
+        frameParams.diffuseStrength *= brightness;
+        frameParams.specStrength *= brightness;
         float cx = static_cast<float>(pt.x - monitorRect.left);
         float cy = static_cast<float>(pt.y - monitorRect.top);
         if (window.MotionEnabled())
@@ -524,10 +554,28 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int)
             motion = {};
 
         active->renderer.RenderFrame(capture.GetSRV(), cx, cy, capture.HasFrame(),
-                                     frameParams, window.GetRipples(monitorRect));
+                                     frameParams, ripples);
         if (capture.HasFrame() && !IsWindowVisible(active->window.GetHwnd()))
             ShowWindow(active->window.GetHwnd(), SW_SHOWNOACTIVATE);
+
+        // Present can return immediately on composition swap chains. Pace to
+        // this monitor, counting time already spent rendering and waiting.
+        const auto period = active->period;
+        if (deadline + period <= frameStart || deadline > frameStart + period)
+            deadline = frameStart;
+        deadline += period;
+        const auto left = std::chrono::duration_cast<std::chrono::nanoseconds>(deadline - Clock::now());
+        if (left.count() >= 100)
+        {
+            LARGE_INTEGER due{};
+            due.QuadPart = -(left.count() / 100);
+            if (timer && SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE))
+                WaitForSingleObject(timer, INFINITE);
+            else
+                Sleep(static_cast<DWORD>((left.count() + 999999) / 1000000));
+        }
     }
+    if (timer) CloseHandle(timer);
 
     return 0;
 }
