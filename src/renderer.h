@@ -1,0 +1,100 @@
+#pragma once
+
+#include <d3d11.h>
+#include <dxgi1_2.h>
+#include <dcomp.h>
+#include <wrl/client.h>
+#include <string>
+
+struct LightParams
+{
+    float radius;
+    float lightHeight;
+    float normalStrength;
+    float diffuseStrength;
+    float specStrength;
+    float roughness;
+    float ambientLevel;
+    float effectOpacity;
+    float lightColor[3];
+    bool invertHeight;
+    float shadowStrength;
+    float shadowLength;
+    float shadowSoftness;
+    float metallic;
+    bool shadowsEnabled;
+};
+
+struct LightingPreset
+{
+    const wchar_t* name;
+    LightParams params;
+};
+
+const LightingPreset* GetLightingPresets(size_t& count);
+
+class Renderer
+{
+public:
+    Renderer() = default;
+    ~Renderer() = default;
+
+    Renderer(const Renderer&) = delete;
+    Renderer& operator=(const Renderer&) = delete;
+
+    bool CreateDevice();
+    bool InitializeSwapChainAndDComp(HWND hwnd, UINT width, UINT height);
+    bool LoadShaders(std::string* outError = nullptr);
+
+    void RenderFrame(
+        ID3D11ShaderResourceView* desktopSRV,
+        float cursorX,
+        float cursorY,
+        bool active,
+        const LightParams& params
+    );
+
+    ID3D11Device* GetDevice() const { return m_device.Get(); }
+    ID3D11DeviceContext* GetContext() const { return m_context.Get(); }
+    bool IsDCompReady() const { return m_dcompDevice != nullptr && m_dcompTarget != nullptr; }
+    bool AreShadersReady() const
+    {
+        return m_vsFullscreen != nullptr &&
+               m_psExtractBlurH != nullptr &&
+               m_psBlurV != nullptr &&
+               m_vs != nullptr &&
+               m_ps != nullptr;
+    }
+
+private:
+    std::wstring ResolveShaderPath() const;
+
+    Microsoft::WRL::ComPtr<ID3D11Device> m_device;
+    Microsoft::WRL::ComPtr<ID3D11DeviceContext> m_context;
+    Microsoft::WRL::ComPtr<IDXGISwapChain1> m_swapChain;
+    Microsoft::WRL::ComPtr<ID3D11RenderTargetView> m_rtv;
+
+    Microsoft::WRL::ComPtr<IDCompositionDevice> m_dcompDevice;
+    Microsoft::WRL::ComPtr<IDCompositionTarget> m_dcompTarget;
+    Microsoft::WRL::ComPtr<IDCompositionVisual> m_dcompVisual;
+
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> m_tempHeightTex;
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> m_heightTex;
+    Microsoft::WRL::ComPtr<ID3D11RenderTargetView> m_tempHeightRTV;
+    Microsoft::WRL::ComPtr<ID3D11RenderTargetView> m_heightRTV;
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_tempHeightSRV;
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> m_heightSRV;
+
+    Microsoft::WRL::ComPtr<ID3D11VertexShader> m_vsFullscreen;
+    Microsoft::WRL::ComPtr<ID3D11PixelShader> m_psExtractBlurH;
+    Microsoft::WRL::ComPtr<ID3D11PixelShader> m_psBlurV;
+    Microsoft::WRL::ComPtr<ID3D11VertexShader> m_vs;
+    Microsoft::WRL::ComPtr<ID3D11PixelShader> m_ps;
+    Microsoft::WRL::ComPtr<ID3D11Buffer> m_cb;
+    Microsoft::WRL::ComPtr<ID3D11SamplerState> m_sampler;
+    Microsoft::WRL::ComPtr<ID3D11BlendState> m_blendState;
+    Microsoft::WRL::ComPtr<ID3D11RasterizerState> m_rasterState;
+
+    UINT m_width = 0;
+    UINT m_height = 0;
+};

@@ -1,0 +1,2 @@
+#include "resource.h"
+IDI_DELIGHT_ICON ICON "../assets/delight.ico"
