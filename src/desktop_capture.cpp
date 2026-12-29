@@ -8,7 +8,7 @@ bool DesktopCapture::Initialize(IDXGIOutput* output, ID3D11Device* device, ID3D1
     m_context = context;
     m_output1.Reset();
     m_duplication.Reset();
-    m_desktopTex.Reset();
+    m_rows.Reset(); m_desktopTex.Reset();
     m_desktopSRV.Reset();
     m_hasFrame = false;
 
@@ -99,7 +99,7 @@ CaptureResult DesktopCapture::AcquireFrame(UINT timeoutMs)
                 desc.Height != m_texHeight ||
                 desc.Format != m_texFormat)
             {
-                m_desktopTex.Reset();
+                m_rows.Reset(); m_desktopTex.Reset();
                 m_desktopSRV.Reset();
 
                 D3D11_TEXTURE2D_DESC copyDesc = {};
@@ -124,7 +124,7 @@ CaptureResult DesktopCapture::AcquireFrame(UINT timeoutMs)
                     }
                     else
                     {
-                        m_desktopTex.Reset();
+                        m_rows.Reset(); m_desktopTex.Reset();
                     }
                 }
             }
@@ -132,6 +132,7 @@ CaptureResult DesktopCapture::AcquireFrame(UINT timeoutMs)
             if (m_desktopTex && m_desktopSRV)
             {
                 m_context->CopyResource(m_desktopTex.Get(), acquiredTex.Get());
+                m_dirty = true;
                 m_hasFrame = true;
             }
         }
@@ -139,4 +140,45 @@ CaptureResult DesktopCapture::AcquireFrame(UINT timeoutMs)
 
     m_duplication->ReleaseFrame();
     return CaptureResult::Updated;
+}
+
+// An excluded overlay can still trigger desktop presents. Compare actual pixels
+// on a sparse grid, transferring only selected scan lines to the CPU.
+bool DesktopCapture::ScreenChanged()
+{
+    if (!m_dirty || !m_hasFrame) return false;
+    if (!m_rows)
+    {
+        D3D11_TEXTURE2D_DESC desc{};
+        m_desktopTex->GetDesc(&desc);
+        desc.Height = Samples;
+        desc.Usage = D3D11_USAGE_STAGING;
+        desc.BindFlags = 0;
+        desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        if (FAILED(m_device->CreateTexture2D(&desc, nullptr, &m_rows))) return true;
+    }
+
+    for (UINT i = 0; i < Samples; ++i)
+    {
+        UINT y = (2 * i + 1) * m_texHeight / (2 * Samples);
+        D3D11_BOX row{0, y, 0, m_texWidth, y + 1, 1};
+        m_context->CopySubresourceRegion(m_rows.Get(), 0, 0, i, 0, m_desktopTex.Get(), 0, &row);
+    }
+    D3D11_MAPPED_SUBRESOURCE mapped{};
+    if (FAILED(m_context->Map(m_rows.Get(), 0, D3D11_MAP_READ, 0, &mapped))) return true;
+    UINT changes = 0;
+    for (UINT i = 0; i < Samples; ++i)
+    {
+        auto row = reinterpret_cast<const UINT*>(static_cast<const BYTE*>(mapped.pData) + i * mapped.RowPitch);
+        for (UINT j = 0; j < Samples; ++j)
+        {
+            UINT pixel = row[(2 * j + 1) * m_texWidth / (2 * Samples)] & 0xffffff;
+            auto& previous = m_previous[i * Samples + j];
+            if (pixel != previous) ++changes;
+            previous = pixel;
+        }
+    }
+    m_context->Unmap(m_rows.Get(), 0);
+    m_dirty = false;
+    return changes >= 3; // Ignore isolated changes such as a blinking caret.
 }

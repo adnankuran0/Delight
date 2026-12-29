@@ -16,6 +16,76 @@
 
 namespace
 {
+    bool FullscreenForeground()
+    {
+        HWND hwnd = GetForegroundWindow();
+        if (!hwnd || hwnd == GetShellWindow() || hwnd == GetDesktopWindow() ||
+            IsIconic(hwnd) || !IsWindowVisible(hwnd)) return false;
+        wchar_t name[64]{};
+        GetClassNameW(hwnd, name, 64);
+        if (!wcscmp(name, L"WorkerW") || !wcscmp(name, L"Progman") ||
+            !wcscmp(name, L"Shell_TrayWnd")) return false;
+        MONITORINFO info{sizeof(info)};
+        RECT client{};
+        POINT origin{};
+        if (!GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &info) ||
+            !GetClientRect(hwnd, &client) || !ClientToScreen(hwnd, &origin)) return false;
+        OffsetRect(&client, origin.x, origin.y);
+        const auto& r = info.rcMonitor;
+        return client.left <= r.left && client.top <= r.top &&
+               client.right >= r.right && client.bottom >= r.bottom;
+    }
+
+    struct IdleFade
+    {
+        POINT cursor{};
+        ULONGLONG activity = 0, sampleAt = 0, lastTick = 0;
+        float opacity = 1.0f;
+        bool fullscreen = false;
+
+        void Update(ULONGLONG now, POINT pt, bool full, bool changed)
+        {
+            if (!lastTick || cursor.x != pt.x || cursor.y != pt.y || changed || fullscreen)
+                activity = now;
+            cursor = pt;
+            fullscreen = full;
+            const bool sleep = full || now - activity >= 10000;
+            const float elapsed = lastTick ? static_cast<float>(now - lastTick) : 0.f;
+            lastTick = now;
+            opacity = std::clamp(opacity + elapsed / (sleep ? -1500.f : 350.f), 0.f, 1.f);
+        }
+
+
+    };
+
+    bool TestIdleFade()
+    {
+        IdleFade fade;
+        POINT pt{};
+        fade.Update(100, pt, false, false);
+        fade.Update(10099, pt, false, false);
+        if (fade.opacity != 1.f) return false;
+        fade.Update(10849, pt, false, false);
+        if (fade.opacity != 0.5f) return false;
+        fade.Update(11599, pt, false, false);
+        if (fade.opacity != 0.f) return false;
+        fade.Update(11949, pt, false, true);
+        if (fade.opacity != 1.f) return false;
+        fade.Update(21948, pt, false, false);
+        if (fade.opacity != 1.f) return false;
+        fade.Update(23448, pt, false, false);
+        if (fade.opacity != 0.f) return false;
+        ++pt.x;
+        fade.Update(23798, pt, false, false);
+        if (fade.opacity != 1.f) return false;
+        fade.Update(25298, pt, true, true);
+        ++pt.x;
+        fade.Update(25648, pt, true, true);
+        if (fade.opacity != 0.f) return false;
+        fade.Update(25998, pt, false, false);
+        return fade.opacity == 1.f;
+    }
+
     struct LightMotion
     {
         using Clock = std::chrono::steady_clock;
@@ -331,7 +401,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int)
     if (selfTest)
     {
         WriteOutputLine("displays=" + std::to_string(displays.size()));
-        bool ok = complete;
+        bool ok = complete && TestIdleFade();
         for (auto& display : displays)
             ok = TestDisplay(*display, params) && ok;
         const bool routing = TestDisplayRouting(displays);
@@ -347,6 +417,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int)
     window.AddTrayIcon();
     window.RegisterHotkeys();
 
+    IdleFade idle;
     AudioPulse audio;
     LightMotion motion;
     MSG msg = {};
@@ -380,6 +451,12 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int)
         POINT pt{};
         const bool tracking = !paused && GetCursorPos(&pt);
         Display* next = tracking ? DisplayAt(displays, pt) : nullptr;
+        if (next != active)
+        {
+            const bool sleeping = idle.opacity == 0.f;
+            idle = {};
+            if (sleeping) idle.opacity = 0.f;
+        }
         SelectDisplay(active, next, motion);
         if (tracking && !active && !retryAt)
             retryAt = GetTickCount64() + 1500;
@@ -393,7 +470,13 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int)
 
         auto& capture = active->capture;
         const RECT& monitorRect = active->bounds;
-        const auto result = capture.AcquireFrame(capture.HasFrame() ? 0 : 16);
+        const auto now = GetTickCount64();
+        const bool full = FullscreenForeground();
+        const bool probe = now >= idle.sampleAt;
+        const bool acquire = !full && (idle.opacity > 0.f || probe || idle.fullscreen ||
+                                       pt.x != idle.cursor.x || pt.y != idle.cursor.y);
+        const auto result = acquire ? capture.AcquireFrame(capture.HasFrame() ? 0 : 16)
+                                    : CaptureResult::Timeout;
         if (result == CaptureResult::AccessLost || result == CaptureResult::Error)
         {
             ShowWindow(active->window.GetHwnd(), SW_HIDE);
@@ -402,7 +485,25 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int)
             Sleep(16);
             continue;
         }
+        if (probe) idle.sampleAt = now + 250;
+        idle.Update(now, pt, full, probe && !full && capture.ScreenChanged());
+        if (idle.opacity == 0.f || (full && !capture.HasFrame()))
+        {
+            if (IsWindowVisible(active->window.GetHwnd()))
+                ShowWindow(active->window.GetHwnd(), SW_HIDE);
+            if (full)
+            {
+                idle.opacity = 0.f;
+                for (auto& display : displays) display->capture.Suspend();
+            }
+            if (audio.Active()) audio.Close();
+            motion = {};
+            MsgWaitForMultipleObjectsEx(0, nullptr, full ? 200 : 80, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+            continue;
+        }
+
         LightParams frameParams = params;
+        frameParams.effectOpacity *= idle.opacity * idle.opacity * (3.f - 2.f * idle.opacity);
         frameParams.rotation = capture.Rotation();
         if (window.AudioEnabled())
         {
