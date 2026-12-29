@@ -11,6 +11,8 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <memory>
+#include <vector>
 
 namespace
 {
@@ -69,6 +71,149 @@ namespace
         OutputDebugStringA(line.c_str());
     }
 
+    struct Display
+    {
+        OverlayWindow window;
+        Renderer renderer;
+        DesktopCapture capture;
+        RECT bounds{};
+    };
+    using Displays = std::vector<std::unique_ptr<Display>>;
+
+    Display* DisplayAt(const Displays& displays, POINT pt)
+    {
+        for (const auto& display : displays)
+            if (PtInRect(&display->bounds, pt)) return display.get();
+        return nullptr;
+    }
+
+    void SelectDisplay(Display*& active, Display* next, LightMotion& motion)
+    {
+        if (next == active) return;
+        if (active) ShowWindow(active->window.GetHwnd(), SW_HIDE);
+        active = next;
+        motion = {};
+    }
+
+    bool TestDisplayRouting(const Displays& displays)
+    {
+        Display* active = nullptr;
+        LightMotion motion;
+        for (const auto& display : displays)
+        {
+            const RECT& rect = display->bounds;
+            for (POINT pt : {POINT{rect.left, rect.top}, POINT{rect.right - 1, rect.bottom - 1}})
+            {
+                SelectDisplay(active, DisplayAt(displays, pt), motion);
+                if (active != display.get()) return false;
+                ShowWindow(active->window.GetHwnd(), SW_SHOWNOACTIVATE);
+                for (const auto& other : displays)
+                    if (!!IsWindowVisible(other->window.GetHwnd()) != (other.get() == active))
+                        return false;
+            }
+        }
+        SelectDisplay(active, nullptr, motion);
+        return !displays.empty();
+    }
+
+    bool BuildDisplays(HINSTANCE instance, Displays& displays)
+    {
+        using Microsoft::WRL::ComPtr;
+        displays.clear();
+        ComPtr<IDXGIFactory1> factory;
+        if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory)))) return false;
+
+        bool complete = true;
+        ComPtr<IDXGIAdapter1> adapter;
+        for (UINT a = 0; SUCCEEDED(factory->EnumAdapters1(a, adapter.ReleaseAndGetAddressOf())); ++a)
+        {
+            ComPtr<IDXGIOutput> output;
+            for (UINT i = 0; SUCCEEDED(adapter->EnumOutputs(i, output.ReleaseAndGetAddressOf())); ++i)
+            {
+                DXGI_OUTPUT_DESC desc{};
+                if (FAILED(output->GetDesc(&desc)) || !desc.AttachedToDesktop) continue;
+                auto display = std::make_unique<Display>();
+                auto& renderer = display->renderer;
+                auto& capture = display->capture;
+                auto& window = display->window;
+                const RECT rect = desc.DesktopCoordinates;
+                std::string error;
+                if (!renderer.CreateDevice(adapter.Get()) ||
+                    !capture.Initialize(output.Get(), renderer.GetDevice(), renderer.GetContext()) ||
+                    !window.Create(instance, rect, {}) ||
+                    !renderer.InitializeSwapChainAndDComp(window.GetHwnd(), rect.right - rect.left, rect.bottom - rect.top) ||
+                    !renderer.LoadShaders(&error))
+                {
+                    WriteOutputLine("displayInit=FAIL adapter=" + std::to_string(a) +
+                                    " output=" + std::to_string(i) + " " + error);
+                    complete = false;
+                    continue;
+                }
+                display->bounds = rect;
+                displays.push_back(std::move(display));
+            }
+        }
+        return complete && !displays.empty();
+    }
+
+    bool TestDisplay(Display& display, LightParams params)
+    {
+        auto& renderer = display.renderer;
+        auto& capture = display.capture;
+        auto& window = display.window;
+        const RECT monitorRect = display.bounds;
+        const UINT monitorW = monitorRect.right - monitorRect.left;
+        const UINT monitorH = monitorRect.bottom - monitorRect.top;
+        params.rotation = capture.Rotation();
+        ShowWindow(window.GetHwnd(), SW_SHOWNOACTIVATE);
+        for (int i = 0; i < 15 && !capture.HasFrame(); ++i)
+        {
+            capture.AcquireFrame(100);
+        }
+
+        POINT pt = {};
+        float cx = static_cast<float>(monitorW) * 0.5f;
+        float cy = static_cast<float>(monitorH) * 0.5f;
+        if (GetCursorPos(&pt) && PtInRect(&monitorRect, pt))
+        {
+            cx = static_cast<float>(pt.x - monitorRect.left);
+            cy = static_cast<float>(pt.y - monitorRect.top);
+        }
+
+        const int framesToRender = 23;
+        for (int i = 0; i < framesToRender; ++i)
+        {
+            capture.AcquireFrame(0);
+            params.adaptiveColor = i < framesToRender - 2;
+            // Exercise three overlapping ripples and return to normal lighting.
+            const float progress = static_cast<float>(i) / (framesToRender - 1);
+            renderer.RenderFrame(capture.GetSRV(), cx, cy, capture.HasFrame(), params,
+                                 ClickRipples{{ { cx, cy, progress },
+                                                { cx + 32, cy, progress, 0, 0.60f },
+                                                { cx, cy + 32, progress } }});
+        }
+
+        char rectBuf[128];
+        std::snprintf(rectBuf, sizeof(rectBuf), "monitorRect=%ld,%ld,%ld,%ld (%ux%u)",
+                      monitorRect.left, monitorRect.top, monitorRect.right, monitorRect.bottom,
+                      monitorW, monitorH);
+
+        WriteOutputLine(rectBuf);
+        WriteOutputLine(std::string("excludeFromCapture=") + (window.IsExcludedFromCapture() ? "OK" : "FAIL"));
+        WriteOutputLine("d3d11=OK");
+        WriteOutputLine(std::string("dcomp=") + (renderer.IsDCompReady() ? "OK" : "FAIL"));
+        WriteOutputLine(std::string("shaders=") + (renderer.AreShadersReady() ? "OK" : "FAIL"));
+        WriteOutputLine(std::string("captureFrame=") + (capture.HasFrame() ? "OK" : "TIMEOUT"));
+        WriteOutputLine("renderedFrames=" + std::to_string(framesToRender));
+
+        const bool allOk = window.IsExcludedFromCapture() &&
+                           renderer.IsDCompReady() &&
+                           renderer.AreShadersReady() &&
+                           capture.HasFrame();
+        ShowWindow(window.GetHwnd(), SW_HIDE);
+        return allOk;
+    }
+
     bool HasSelfTestFlag(LPWSTR lpCmdLine)
     {
         return lpCmdLine && (wcsstr(lpCmdLine, L"--self-test") != nullptr);
@@ -96,46 +241,14 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int)
         return audio.Active() ? 12 : 0;
     }
 
-    Renderer renderer;
-    const bool d3dOk = renderer.CreateDevice();
-    if (!d3dOk)
-    {
-        if (selfTest)
-        {
-            WriteOutputLine("d3d11=FAIL");
-        }
-        else
-        {
-            MessageBoxW(nullptr, L"Direct3D 11 cihazı oluşturulamadı.", L"Delight", MB_ICONERROR);
-        }
-        return 1;
-    }
-
-    DesktopCapture capture;
-    if (!capture.Initialize(renderer.GetDevice(), renderer.GetContext()))
-    {
-        if (selfTest)
-        {
-            WriteOutputLine("d3d11=OK");
-            WriteOutputLine("captureInit=FAIL");
-        }
-        else
-        {
-            MessageBoxW(nullptr, L"DXGI Desktop Duplication başlatılamadı.", L"Delight", MB_ICONERROR);
-        }
-        return 2;
-    }
-
-    const RECT monitorRect = capture.GetMonitorRect();
-    const UINT monitorW = static_cast<UINT>(monitorRect.right - monitorRect.left);
-    const UINT monitorH = static_cast<UINT>(monitorRect.bottom - monitorRect.top);
-
+    Displays displays;
+    Display* active = nullptr;
     size_t presetCount = 0;
     const LightingPreset* presets = GetLightingPresets(presetCount);
     size_t presetIndex = 0;
     LightParams params = presets[0].params;
     bool paused = false;
-    bool clearedWhilePaused = false;
+    ULONGLONG retryAt = 0;
 
     OverlayWindow window;
     auto onAction = [&](AppAction action)
@@ -144,7 +257,6 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int)
         {
         case AppAction::TogglePause:
             paused = !paused;
-            clearedWhilePaused = false;
             window.SetPausedState(paused);
             break;
 
@@ -177,7 +289,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int)
             break;
 
         case AppAction::ReloadShader:
-            renderer.LoadShaders(nullptr);
+            for (auto& display : displays) display->renderer.LoadShaders(nullptr);
             break;
 
         case AppAction::RadiusUp:
@@ -218,88 +330,23 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int)
         }
     };
 
-    if (!window.Create(hInstance, monitorRect, onAction))
-    {
-        if (selfTest)
-        {
-            WriteOutputLine("window=FAIL");
-        }
-        return 3;
-    }
-
-    const bool dcompOk = renderer.InitializeSwapChainAndDComp(window.GetHwnd(), monitorW, monitorH);
-    if (!dcompOk)
-    {
-        if (selfTest)
-        {
-            WriteOutputLine("dcomp=FAIL");
-        }
-        return 4;
-    }
-
-    std::string shaderError;
-    const bool shadersOk = renderer.LoadShaders(&shaderError);
-    if (!shadersOk)
-    {
-        if (selfTest)
-        {
-            WriteOutputLine("shaders=FAIL " + shaderError);
-        }
-        else
-        {
-            MessageBoxA(nullptr, shaderError.c_str(), "Delight Shader Error", MB_ICONERROR);
-        }
-        return 5;
-    }
-
+    // A single hidden owner keeps hotkeys, raw input and tray state across display changes.
+    if (!window.Create(hInstance, RECT{0, 0, 1, 1}, onAction)) return 3;
+    const bool complete = BuildDisplays(hInstance, displays);
     if (selfTest)
     {
-        for (int i = 0; i < 15 && !capture.HasFrame(); ++i)
-        {
-            capture.AcquireFrame(100);
-        }
-
-        POINT pt = {};
-        float cx = static_cast<float>(monitorW) * 0.5f;
-        float cy = static_cast<float>(monitorH) * 0.5f;
-        if (GetCursorPos(&pt) && PtInRect(&monitorRect, pt))
-        {
-            cx = static_cast<float>(pt.x - monitorRect.left);
-            cy = static_cast<float>(pt.y - monitorRect.top);
-        }
-
-        const int framesToRender = 23;
-        for (int i = 0; i < framesToRender; ++i)
-        {
-            capture.AcquireFrame(0);
-            params.adaptiveColor = i < framesToRender - 2;
-            // Exercise three overlapping ripples and return to normal lighting.
-            const float progress = static_cast<float>(i) / (framesToRender - 1);
-            renderer.RenderFrame(capture.GetSRV(), cx, cy, capture.HasFrame(), params,
-                                 ClickRipples{{ { cx, cy, progress },
-                                                { cx + 32, cy, progress, 0, 0.60f },
-                                                { cx, cy + 32, progress } }});
-        }
-
-        char rectBuf[128];
-        std::snprintf(rectBuf, sizeof(rectBuf), "monitorRect=%ld,%ld,%ld,%ld (%ux%u)",
-                      monitorRect.left, monitorRect.top, monitorRect.right, monitorRect.bottom,
-                      monitorW, monitorH);
-
-        WriteOutputLine(rectBuf);
-        WriteOutputLine(std::string("excludeFromCapture=") + (window.IsExcludedFromCapture() ? "OK" : "FAIL"));
-        WriteOutputLine(std::string("d3d11=") + (d3dOk ? "OK" : "FAIL"));
-        WriteOutputLine(std::string("dcomp=") + (renderer.IsDCompReady() ? "OK" : "FAIL"));
-        WriteOutputLine(std::string("shaders=") + (renderer.AreShadersReady() ? "OK" : "FAIL"));
-        WriteOutputLine(std::string("captureFrame=") + (capture.HasFrame() ? "OK" : "TIMEOUT"));
-        WriteOutputLine("renderedFrames=" + std::to_string(framesToRender));
-
-        const bool allOk = window.IsExcludedFromCapture() &&
-                           d3dOk &&
-                           renderer.IsDCompReady() &&
-                           renderer.AreShadersReady() &&
-                           capture.HasFrame();
-        return allOk ? 0 : 10;
+        WriteOutputLine("displays=" + std::to_string(displays.size()));
+        bool ok = complete;
+        for (auto& display : displays)
+            ok = TestDisplay(*display, params) && ok;
+        const bool routing = TestDisplayRouting(displays);
+        WriteOutputLine(std::string("displayRouting=") + (routing ? "OK" : "FAIL"));
+        return ok && routing ? 0 : 10;
+    }
+    if (displays.empty())
+    {
+        MessageBoxW(nullptr, L"Hiçbir ekran için masaüstü yakalama başlatılamadı.", L"Delight", MB_ICONERROR);
+        return 2;
     }
 
     window.AddTrayIcon();
@@ -327,23 +374,41 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int)
             break;
         }
 
-        if (paused)
+        if (window.TakeDisplayChange() || (retryAt && GetTickCount64() >= retryAt))
         {
-            if (!clearedWhilePaused)
-            {
-                renderer.RenderFrame(nullptr, 0.0f, 0.0f, false, params);
-                clearedWhilePaused = true;
-            }
+            active = nullptr;
             motion = {};
+            BuildDisplays(hInstance, displays);
+            retryAt = displays.empty() ? GetTickCount64() + 1000 : 0;
+        }
+
+        POINT pt{};
+        const bool tracking = !paused && GetCursorPos(&pt);
+        Display* next = tracking ? DisplayAt(displays, pt) : nullptr;
+        SelectDisplay(active, next, motion);
+        if (tracking && !active && !retryAt)
+            retryAt = GetTickCount64() + 1500;
+        if (!active)
+        {
             audio.Close();
-            WaitMessage();
+            if (paused) WaitMessage();
+            else Sleep(16);
             continue;
         }
 
-        capture.AcquireFrame(capture.HasFrame() ? 0 : 100);
-
-        POINT pt = {};
+        auto& capture = active->capture;
+        const RECT& monitorRect = active->bounds;
+        const auto result = capture.AcquireFrame(capture.HasFrame() ? 0 : 16);
+        if (result == CaptureResult::AccessLost || result == CaptureResult::Error)
+        {
+            ShowWindow(active->window.GetHwnd(), SW_HIDE);
+            motion = {};
+            if (!retryAt) retryAt = GetTickCount64() + 500;
+            Sleep(16);
+            continue;
+        }
         LightParams frameParams = params;
+        frameParams.rotation = capture.Rotation();
         if (window.AudioEnabled())
         {
             const float pulse = audio.Update();
@@ -355,32 +420,17 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int)
         {
             audio.Close();
         }
-        bool cursorOnMonitor = false;
-        float cx = 0.0f;
-        float cy = 0.0f;
-        if (GetCursorPos(&pt) && PtInRect(&monitorRect, pt))
-        {
-            cursorOnMonitor = true;
-            cx = static_cast<float>(pt.x - monitorRect.left);
-            cy = static_cast<float>(pt.y - monitorRect.top);
-        }
-
-        if (cursorOnMonitor && window.MotionEnabled())
-        {
+        float cx = static_cast<float>(pt.x - monitorRect.left);
+        float cy = static_cast<float>(pt.y - monitorRect.top);
+        if (window.MotionEnabled())
             motion.Update(cx, cy, frameParams.radius);
-        }
         else
-        {
             motion = {};
-        }
 
-        renderer.RenderFrame(
-            capture.GetSRV(),
-            cx,
-            cy,
-            cursorOnMonitor && capture.HasFrame(),
-            frameParams, window.GetRipples()
-        );
+        active->renderer.RenderFrame(capture.GetSRV(), cx, cy, capture.HasFrame(),
+                                     frameParams, window.GetRipples(monitorRect));
+        if (capture.HasFrame() && !IsWindowVisible(active->window.GetHwnd()))
+            ShowWindow(active->window.GetHwnd(), SW_SHOWNOACTIVATE);
     }
 
     return 0;

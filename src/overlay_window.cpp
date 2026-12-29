@@ -102,7 +102,7 @@ bool OverlayWindow::Create(HINSTANCE hInstance, const RECT& monitorRect, ActionC
     // Prevent self-capture feedback loop from IDXGIOutputDuplication.
     m_excludedFromCapture = (SetWindowDisplayAffinity(m_hwnd, WDA_EXCLUDEFROMCAPTURE) != FALSE);
 
-    ShowWindow(m_hwnd, SW_SHOWNOACTIVATE);
+    // The input owner stays hidden. Show each display only when it is active.
     return true;
 }
 
@@ -234,7 +234,7 @@ void OverlayWindow::SetInvertState(bool inverted)
     m_inverted = inverted;
 }
 
-ClickRipples OverlayWindow::GetRipples() const
+ClickRipples OverlayWindow::GetRipples(const RECT& bounds) const
 {
     constexpr ULONGLONG fullDurationMs = 1200;
     const auto now = GetTickCount64();
@@ -245,9 +245,9 @@ ClickRipples OverlayWindow::GetRipples() const
         const float scale = click.rightButton ? 0.60f : 1.0f;
         const auto durationMs = static_cast<ULONGLONG>(fullDurationMs * scale);
         const auto elapsed = now - click.time;
-        if (click.time && elapsed < durationMs)
+        if (click.time && elapsed < durationMs && PtInRect(&bounds, click.position))
         {
-            ripples[i] = { static_cast<float>(click.position.x), static_cast<float>(click.position.y),
+            ripples[i] = { static_cast<float>(click.position.x - bounds.left), static_cast<float>(click.position.y - bounds.top),
                            static_cast<float>(elapsed) / durationMs, static_cast<unsigned int>(click.time), scale };
         }
     }
@@ -315,8 +315,13 @@ LRESULT OverlayWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam
 {
     switch (msg)
     {
+    case WM_DISPLAYCHANGE:
+        m_displayChanged = true;
+        m_clicks = {};
+        return 0;
     case WM_CREATE:
     {
+        if (!m_onAction) return 0;
         RAWINPUTDEVICE mouse = { 1, 2, RIDEV_INPUTSINK, hwnd };
         if (!RegisterRawInputDevices(&mouse, 1, sizeof(mouse)))
             m_rippleEnabled = false;
@@ -335,13 +340,9 @@ LRESULT OverlayWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam
             {
                 DWORD pos = GetMessagePos();
                 POINT point = { static_cast<short>(LOWORD(pos)), static_cast<short>(HIWORD(pos)) };
-                RECT bounds = {};
-                if (ScreenToClient(hwnd, &point) && GetClientRect(hwnd, &bounds) && PtInRect(&bounds, point))
-                {
-                    const bool right = (input.data.mouse.usButtonFlags & RI_MOUSE_RIGHT_BUTTON_DOWN) != 0;
-                    m_clicks[m_nextClick] = { point, GetTickCount64(), right };
-                    m_nextClick = (m_nextClick + 1) % m_clicks.size();
-                }
+                const bool right = (input.data.mouse.usButtonFlags & RI_MOUSE_RIGHT_BUTTON_DOWN) != 0;
+                m_clicks[m_nextClick] = { point, GetTickCount64(), right };
+                m_nextClick = (m_nextClick + 1) % m_clicks.size();
             }
         }
         return DefWindowProcW(hwnd, msg, wParam, lParam);
@@ -404,7 +405,7 @@ LRESULT OverlayWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam
 
     case WM_DESTROY:
         RemoveTrayIcon();
-        PostQuitMessage(0);
+        if (m_onAction) PostQuitMessage(0);
         return 0;
 
     default:

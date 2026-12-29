@@ -20,7 +20,17 @@ cbuffer LightParams : register(b0)
     float  metallic;
     float  colorBlend;
     float4 ripples[3]; // xy: click position, z: progress, w: ripple scale
+    uint rotation;
 };
+
+// Duplication exposes the unrotated surface. Only transform desktop reads.
+float2 DesktopUV(float2 uv)
+{
+    if (rotation == 2) return float2(uv.y, 1.0 - uv.x);
+    if (rotation == 3) return 1.0 - uv;
+    if (rotation == 4) return float2(1.0 - uv.y, uv.x);
+    return uv;
+}
 
 static const float PI = 3.14159265359;
 
@@ -105,7 +115,7 @@ float4 PSColor(FullscreenVSOut input) : SV_Target
     {
         float2 offset = float2(i % 3 - 1, i / 3 - 1);
         float2 uv = (cursorPos + 0.5 + offset * 4.0) / screenSize;
-        float3 rgb = sourceTex.SampleLevel(linearClamp, uv, 0).rgb;
+        float3 rgb = sourceTex.SampleLevel(linearClamp, DesktopUV(uv), 0).rgb;
         float low = min(rgb.r, min(rgb.g, rgb.b));
         float chroma = max(rgb.r, max(rgb.g, rgb.b)) - low;
         hues[i] = (rgb - low) / max(chroma, 0.001);
@@ -162,7 +172,7 @@ static const float waveSpan = 320.0;
 
 float EdgeHeight(float2 pixel)
 {
-    return ExtractSmartHeight(sourceTex.SampleLevel(linearClamp, pixel / screenSize, 0).rgb);
+    return ExtractSmartHeight(sourceTex.SampleLevel(linearClamp, DesktopUV(pixel / screenSize), 0).rgb);
 }
 
 // Cache a robust background estimate once per click. A trimmed mean of
@@ -290,7 +300,7 @@ float4 PSExtractBlurH(FullscreenVSOut input) : SV_Target
 
         float wf = exp(-0.5 * (fk * fk) / (1.7 * 1.7));
         float2 uvFine = (centerPx + float2(fk * 1.0, 0.0)) / screenSize;
-        float3 rgbFine = sourceTex.SampleLevel(linearClamp, uvFine, 0).rgb;
+        float3 rgbFine = sourceTex.SampleLevel(linearClamp, DesktopUV(uvFine), 0).rgb;
         float hFine = ExtractSmartHeight(rgbFine);
         float cU = rgbFine.r - rgbFine.g;
         float cV = rgbFine.b - 0.5 * (rgbFine.r + rgbFine.g);
@@ -301,7 +311,7 @@ float4 PSExtractBlurH(FullscreenVSOut input) : SV_Target
 
         float ws = exp(-0.5 * (fk * 1.6) * (fk * 1.6) / (4.5 * 4.5));
         float2 uvSoft = (centerPx + float2(fk * 1.6, 0.0)) / screenSize;
-        float hSoft = ExtractSmartHeight(sourceTex.SampleLevel(linearClamp, uvSoft, 0).rgb);
+        float hSoft = ExtractSmartHeight(sourceTex.SampleLevel(linearClamp, DesktopUV(uvSoft), 0).rgb);
         softSum += hSoft * ws;
         softW   += ws;
     }
@@ -484,7 +494,7 @@ float4 PSMain(VSOut input) : SV_Target
     float hFine = hDual.r;
     float hSoft = hDual.g;
 
-    float3 baseColor = sourceTex.SampleLevel(linearClamp, input.uv, 0).rgb;
+    float3 baseColor = sourceTex.SampleLevel(linearClamp, DesktopUV(input.uv), 0).rgb;
     float3 albedo = SRGBToLinear(baseColor);
     float sat = max(baseColor.r, max(baseColor.g, baseColor.b)) - min(baseColor.r, min(baseColor.g, baseColor.b));
 

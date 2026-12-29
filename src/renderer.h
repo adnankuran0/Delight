@@ -26,6 +26,7 @@ struct LightParams
     float metallic;
     bool shadowsEnabled;
     bool adaptiveColor = true;
+    DXGI_MODE_ROTATION rotation = DXGI_MODE_ROTATION_IDENTITY;
 };
 
 struct LightingPreset
@@ -45,7 +46,7 @@ public:
     Renderer(const Renderer&) = delete;
     Renderer& operator=(const Renderer&) = delete;
 
-    bool CreateDevice();
+    bool CreateDevice(IDXGIAdapter* adapter);
     bool InitializeSwapChainAndDComp(HWND hwnd, UINT width, UINT height);
     bool LoadShaders(std::string* outError = nullptr);
 

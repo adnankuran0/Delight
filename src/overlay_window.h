@@ -50,7 +50,8 @@ public:
 
     bool AudioEnabled() const { return m_audioEnabled; }
     bool MotionEnabled() const { return m_motionEnabled; }
-    ClickRipples GetRipples() const;
+    ClickRipples GetRipples(const RECT& bounds) const;
+    bool TakeDisplayChange() { bool changed = m_displayChanged; m_displayChanged = false; return changed; }
 
     HWND GetHwnd() const { return m_hwnd; }
     bool IsExcludedFromCapture() const { return m_excludedFromCapture; }
@@ -75,6 +76,7 @@ private:
     };
     std::array<Click, std::tuple_size_v<ClickRipples>> m_clicks = {};
     size_t m_nextClick = 0;
+    bool m_displayChanged = false;
     bool m_audioEnabled = true;
     bool m_motionEnabled = true;
     bool m_rippleEnabled = true;

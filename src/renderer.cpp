@@ -40,9 +40,11 @@ namespace
         float metallic;
         float colorBlend;
         float ripples[3][4];
+        UINT rotation;
+        UINT padding[3];
     };
 
-    static_assert(sizeof(LightParamsCB) == 144, "LightParamsCB must be 144 bytes");
+    static_assert(sizeof(LightParamsCB) == 160, "LightParamsCB must be 160 bytes");
     static_assert(sizeof(LightParamsCB) % 16 == 0, "LightParamsCB must be 16-byte aligned");
 
     constexpr LightingPreset kPresets[] = {
@@ -126,7 +128,7 @@ const LightingPreset* GetLightingPresets(size_t& count)
     return kPresets;
 }
 
-bool Renderer::CreateDevice()
+bool Renderer::CreateDevice(IDXGIAdapter* adapter)
 {
     const D3D_FEATURE_LEVEL featureLevels[] = {
         D3D_FEATURE_LEVEL_11_0
@@ -135,8 +137,8 @@ bool Renderer::CreateDevice()
 
     UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
     HRESULT hr = D3D11CreateDevice(
-        nullptr,
-        D3D_DRIVER_TYPE_HARDWARE,
+        adapter,
+        D3D_DRIVER_TYPE_UNKNOWN,
         nullptr,
         flags,
         featureLevels,
@@ -521,6 +523,7 @@ void Renderer::RenderFrame(
                 cb.ripples[i][3] = ripples[i].scale;
             }
             cb.metallic = params.metallic;
+            cb.rotation = params.rotation;
             const auto now = GetTickCount64();
             cb.colorBlend = params.adaptiveColor ?
                 (m_lastColorMs ? 1.0f - std::exp(-float(now - m_lastColorMs) / 160.0f) : 1.0f) : -1.0f;

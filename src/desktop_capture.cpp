@@ -2,7 +2,7 @@
 
 using Microsoft::WRL::ComPtr;
 
-bool DesktopCapture::Initialize(ID3D11Device* device, ID3D11DeviceContext* context)
+bool DesktopCapture::Initialize(IDXGIOutput* output, ID3D11Device* device, ID3D11DeviceContext* context)
 {
     m_device = device;
     m_context = context;
@@ -17,32 +17,14 @@ bool DesktopCapture::Initialize(ID3D11Device* device, ID3D11DeviceContext* conte
         return false;
     }
 
-    ComPtr<IDXGIDevice> dxgiDevice;
-    if (FAILED(m_device.As(&dxgiDevice)))
-    {
-        return false;
-    }
-
-    ComPtr<IDXGIAdapter> adapter;
-    if (FAILED(dxgiDevice->GetAdapter(&adapter)))
-    {
-        return false;
-    }
-
-    ComPtr<IDXGIOutput> output;
-    if (FAILED(adapter->EnumOutputs(0, &output)))
-    {
-        return false;
-    }
-
     DXGI_OUTPUT_DESC outputDesc = {};
     if (FAILED(output->GetDesc(&outputDesc)))
     {
         return false;
     }
-    m_monitorRect = outputDesc.DesktopCoordinates;
+    m_rotation = outputDesc.Rotation;
 
-    if (FAILED(output.As(&m_output1)))
+    if (FAILED(output->QueryInterface(IID_PPV_ARGS(&m_output1))))
     {
         return false;
     }

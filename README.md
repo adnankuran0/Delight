@@ -2,6 +2,10 @@
 
 Masaüstünü **DXGI Desktop Duplication** ile GPU üzerinde sıfır kopyalamayla yakalayıp, imlecin etrafındaki dokudan gerçek zamanlı **yükseklik haritası (heightmap) → normal map → 3B nokta ışık** hesaplayan şeffaf ve tıklama geçiren Windows overlay prototipi.
 
+## Çoklu monitör
+
+Genişletilmiş masaüstünde ışık imlecin bulunduğu ekrana otomatik geçer. Her ekran için bağlı olduğu ekran kartında ayrı bir DXGI yakalama oturumu ve şeffaf pencere hazırlanır. Yalnızca etkin ekranda çizim yapılır. Tepsi ayarları ve kısayollar tüm ekranlarda ortaktır. Windows ekran düzeni değiştiğinde ekranlar yeniden algılanır.
+
 ## Mimari
 
 - **Direct3D 11 + DXGI Desktop Duplication (`IDXGIOutputDuplication`)**: Ekran tamponunu CPU'ya kopyalamadan GPU'da tutar; masaüstü sabitken son kareyi yeniden kullanır.
@@ -29,6 +33,8 @@ cmake --build build --config Release
 Sistem tepsisindeki simgeye sağ tıklayarak veya aşağıdaki kısayollarla kontrol edebilirsiniz.
 
 ### Otomatik Doğrulama (`--self-test`)
+
+Her ekranın konumunu ve çözünürlüğünü raporlar. Yakalama, çizim ve ekranlar arası pencere geçişini sınar.
 
 ```powershell
 .\build\Release\Delight.exe --self-test
