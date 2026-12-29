@@ -48,6 +48,7 @@ public:
     void SetAdaptiveColor(bool enabled) { m_adaptiveColor = enabled; }
     void SetShadowsState(bool enabled);
 
+    bool AudioEnabled() const { return m_audioEnabled; }
     bool MotionEnabled() const { return m_motionEnabled; }
     ClickRipples GetRipples() const;
 
@@ -74,6 +75,7 @@ private:
     };
     std::array<Click, std::tuple_size_v<ClickRipples>> m_clicks = {};
     size_t m_nextClick = 0;
+    bool m_audioEnabled = true;
     bool m_motionEnabled = true;
     bool m_rippleEnabled = true;
     bool m_paused = false;

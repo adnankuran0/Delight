@@ -1,5 +1,7 @@
 #include "overlay_window.h"
 #include "desktop_capture.h"
+#include "audio_pulse.h"
+#include "kick_detector_test.h"
 #include "renderer.h"
 
 #include <windows.h>
@@ -78,6 +80,21 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int)
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
     const bool selfTest = HasSelfTestFlag(lpCmdLine);
+
+    if (lpCmdLine && wcsstr(lpCmdLine, L"--audio-test"))
+    {
+        const bool detected = TestBassVisualizer(WriteOutputLine);
+        AudioPulse audio;
+        for (int i = 0; i < 20; ++i)
+        {
+            audio.Update();
+            Sleep(10);
+        }
+        WriteOutputLine(audio.Active() ? "loopback=OK" : "loopback=FAIL");
+        if (!audio.Active() || !detected) return 11;
+        audio.Close();
+        return audio.Active() ? 12 : 0;
+    }
 
     Renderer renderer;
     const bool d3dOk = renderer.CreateDevice();
@@ -288,6 +305,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int)
     window.AddTrayIcon();
     window.RegisterHotkeys();
 
+    AudioPulse audio;
     LightMotion motion;
     MSG msg = {};
     bool running = true;
@@ -317,6 +335,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int)
                 clearedWhilePaused = true;
             }
             motion = {};
+            audio.Close();
             WaitMessage();
             continue;
         }
@@ -325,6 +344,17 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int)
 
         POINT pt = {};
         LightParams frameParams = params;
+        if (window.AudioEnabled())
+        {
+            const float pulse = audio.Update();
+            const float brightness = 1.0f - 0.82f * pulse;
+            frameParams.diffuseStrength *= brightness;
+            frameParams.specStrength *= brightness;
+        }
+        else if (audio.Active())
+        {
+            audio.Close();
+        }
         bool cursorOnMonitor = false;
         float cx = 0.0f;
         float cy = 0.0f;

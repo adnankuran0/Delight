@@ -166,6 +166,11 @@ bool Renderer::InitializeSwapChainAndDComp(HWND hwnd, UINT width, UINT height)
         return false;
     }
 
+    // Limit queued frames so each update uses recent cursor and audio data.
+    ComPtr<IDXGIDevice1> latencyDevice;
+    if (SUCCEEDED(dxgiDevice.As(&latencyDevice)))
+        latencyDevice->SetMaximumFrameLatency(1);
+
     ComPtr<IDXGIAdapter> adapter;
     if (FAILED(dxgiDevice->GetAdapter(&adapter)))
     {

@@ -36,6 +36,12 @@ Sistem tepsisindeki simgeye sağ tıklayarak veya aşağıdaki kısayollarla kon
 
 Sistem tepsisi menüsündeki **Hız ve ivme tepkisi** varsayılan olarak açıktır. Işık imleci hafifçe geriden takip eder. Hız arttıkça yarıçap en fazla %45 küçülür ve imleç durduğunda eski boyutuna döner.
 
+### Ses modu
+
+Sistem tepsisindeki **Ses modu (Müzik görselleştirici)** seçeneğiyle açılıp kapatılır. Varsayılan olarak açıktır. Bas seviyesini sürekli izler. Güçlü vuruşlarda ışık hızlıca kısılır, bas uzun süre devam ettiğinde normal parlaklığına yaklaşır. Sürekli basın üzerine gelen vuruşlara tepki vermeye devam eder. Doğrudan ışık şiddeti en fazla %82 azalır.
+
+Ses modu WASAPI Loopback ile varsayılan ses çıkışını dinler. Mikrofonu kullanmaz, ses kaydetmez ve yarıçapı değiştirmez. Hız ve ivme tepkisi bağımsız çalışır. `--audio-test` sentetik sinyallerle ses tepkisini ve WASAPI bağlantısını sınar.
+
 ## Kısayollar
 
 | Kısayol | İşlev |

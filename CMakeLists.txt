@@ -48,6 +48,7 @@ target_link_libraries(Delight PRIVATE
     d3dcompiler
     user32
     gdi32
+    ole32
     shell32
 )
 
