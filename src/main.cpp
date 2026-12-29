@@ -4,12 +4,54 @@
 
 #include <windows.h>
 #include <algorithm>
+#include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <string>
 
 namespace
 {
+    struct LightMotion
+    {
+        using Clock = std::chrono::steady_clock;
+        Clock::time_point last{};
+        float x = 0, y = 0, vx = 0, vy = 0;
+
+        void Update(float& cx, float& cy, float& radius)
+        {
+            const auto now = Clock::now();
+            const float dt = std::chrono::duration<float>(now - last).count();
+            last = now;
+            if (dt > 0.15f)
+            {
+                x = cx;
+                y = cy;
+                vx = vy = 0;
+                return;
+            }
+
+            // Exact critically damped spring step for a fixed target over this frame.
+            constexpr float omega = 48.0f;
+            const float decay = std::exp(-omega * dt);
+            auto follow = [&](float& position, float& velocity, float target)
+            {
+                const float offset = position - target;
+                const float impulse = (velocity + omega * offset) * dt;
+                position = target + (offset + impulse) * decay;
+                velocity = (velocity - omega * impulse) * decay;
+            };
+            follow(x, vx, cx);
+            follow(y, vy, cy);
+            cx = x;
+            cy = y;
+
+            // Spring velocity smooths cursor sampling noise and decays at rest.
+            const float speed = std::hypot(vx, vy);
+            radius *= 1.0f - 0.45f * std::clamp((speed - 200.0f) / 1800.0f, 0.0f, 1.0f);
+        }
+    };
+
     void WriteOutputLine(const std::string& text)
     {
         std::string line = text + "\r\n";
@@ -246,6 +288,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int)
     window.AddTrayIcon();
     window.RegisterHotkeys();
 
+    LightMotion motion;
     MSG msg = {};
     bool running = true;
     while (running)
@@ -273,6 +316,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int)
                 renderer.RenderFrame(nullptr, 0.0f, 0.0f, false, params);
                 clearedWhilePaused = true;
             }
+            motion = {};
             WaitMessage();
             continue;
         }
@@ -280,6 +324,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int)
         capture.AcquireFrame(capture.HasFrame() ? 0 : 100);
 
         POINT pt = {};
+        LightParams frameParams = params;
         bool cursorOnMonitor = false;
         float cx = 0.0f;
         float cy = 0.0f;
@@ -290,12 +335,21 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int)
             cy = static_cast<float>(pt.y - monitorRect.top);
         }
 
+        if (cursorOnMonitor && window.MotionEnabled())
+        {
+            motion.Update(cx, cy, frameParams.radius);
+        }
+        else
+        {
+            motion = {};
+        }
+
         renderer.RenderFrame(
             capture.GetSRV(),
             cx,
             cy,
             cursorOnMonitor && capture.HasFrame(),
-            params, window.GetRipples()
+            frameParams, window.GetRipples()
         );
     }
 

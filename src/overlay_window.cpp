@@ -17,6 +17,7 @@ namespace
 
     constexpr UINT kMenuColor = 1009;
     constexpr int kHotkeyColor = 17;
+    constexpr UINT kMenuMotion = 1008;
     constexpr UINT kMenuRipple = 1007;
     constexpr int kHotkeyRipple = 15;
     constexpr int kHotkeyQuit = 1;
@@ -268,6 +269,7 @@ void OverlayWindow::ShowTrayMenu()
     AppendMenuW(menu, MF_STRING | (m_paused ? MF_CHECKED : 0), kMenuTogglePause, L"Duraklat / Devam Et (Ctrl+Alt+P)");
     AppendMenuW(menu, MF_STRING, kMenuCyclePreset, L"Işık Modunu Değiştir (Ctrl+Alt+M)");
     AppendMenuW(menu, MF_STRING | (m_adaptiveColor ? MF_CHECKED : 0), kMenuColor, L"Otomatik ışık rengi (Ctrl+Alt+C)");
+    AppendMenuW(menu, MF_STRING | (m_motionEnabled ? MF_CHECKED : 0), kMenuMotion, L"Hız ve ivme tepkisi");
     AppendMenuW(menu, MF_STRING | (m_rippleEnabled ? MF_CHECKED : 0), kMenuRipple, L"Tıklama dalgası (Ctrl+Alt+F)");
     AppendMenuW(menu, MF_STRING | (m_shadowsEnabled ? MF_CHECKED : 0), kMenuToggleShadows, L"Gölgeler (Ctrl+Alt+S)");
     AppendMenuW(menu, MF_STRING | (m_inverted ? MF_CHECKED : 0), kMenuInvertHeight, L"Yüksekliği Ters Çevir (Ctrl+Alt+I)");
@@ -386,6 +388,7 @@ LRESULT OverlayWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam
             case kMenuTogglePause:  m_onAction(AppAction::TogglePause); break;
             case kMenuCyclePreset:  m_onAction(AppAction::CyclePreset); break;
             case kMenuColor:         m_onAction(AppAction::ToggleAdaptiveColor); break;
+            case kMenuMotion:        m_motionEnabled = !m_motionEnabled; break;
             case kMenuRipple:        m_rippleEnabled = !m_rippleEnabled; m_clicks = {}; break;
             case kMenuToggleShadows: m_onAction(AppAction::ToggleShadows); break;
             case kMenuInvertHeight: m_onAction(AppAction::ToggleInvertHeight); break;

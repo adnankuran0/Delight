@@ -34,6 +34,8 @@ Sistem tepsisindeki simgeye sağ tıklayarak veya aşağıdaki kısayollarla kon
 .\build\Release\Delight.exe --self-test
 ```
 
+Sistem tepsisi menüsündeki **Hız ve ivme tepkisi** varsayılan olarak açıktır. Işık imleci hafifçe geriden takip eder. Hız arttıkça yarıçap en fazla %45 küçülür ve imleç durduğunda eski boyutuna döner.
+
 ## Kısayollar
 
 | Kısayol | İşlev |
