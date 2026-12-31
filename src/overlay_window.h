@@ -24,6 +24,7 @@ enum class AppAction
     ToggleMotion,
     ToggleRipple,
     ExclusionsChanged,
+    RestoreDefaults,
     Exit
 };
 

@@ -18,6 +18,7 @@ namespace
     constexpr UINT kMenuColor = 1009;
     constexpr int kHotkeyColor = 17;
     constexpr UINT kMenuStartup = 1012;
+    constexpr UINT kMenuReset = 1013;
     constexpr UINT kFirstApp = 2000;
     constexpr UINT kMenuAudio = 1011;
     constexpr UINT kMenuMotion = 1008;
@@ -289,6 +290,7 @@ void OverlayWindow::ShowTrayMenu()
     }
     const bool startup = StartupEnabled();
     item(kMenuStartup, L"Start with Windows", startup);
+    item(kMenuReset, L"Restore Defaults...");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     item(kMenuExit, L"Exit\tCtrl+Alt+Q");
 
@@ -420,6 +422,7 @@ LRESULT OverlayWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam
             case kMenuToggleShadows: m_onAction(AppAction::ToggleShadows); break;
             case kMenuInvertHeight: m_onAction(AppAction::ToggleInvertHeight); break;
             case kMenuReloadShader: m_onAction(AppAction::ReloadShader); break;
+            case kMenuReset:         m_onAction(AppAction::RestoreDefaults); break;
             case kMenuExit:         m_onAction(AppAction::Exit); break;
             default: break;
             }

@@ -160,3 +160,44 @@ bool Settings::Save(HKEY root) const
     RegCloseKey(key);
     return ok;
 }
+
+bool TestSettings()
+{
+    // Route all writes, including the Run entry, to a fresh test key.
+    const auto path = L"Software\\DelightTest-" + std::to_wstring(GetCurrentProcessId());
+    HKEY root;
+    DWORD disposition;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, path.c_str(), 0, nullptr, 0, KEY_ALL_ACCESS,
+                        nullptr, &root, &disposition) != ERROR_SUCCESS) return false;
+    if (disposition != REG_CREATED_NEW_KEY)
+    {
+        RegCloseKey(root);
+        return false;
+    }
+    Settings sample;
+    sample.preset = 2;
+    sample.paused = true;
+    sample.motion = sample.ripple = sample.audio = false;
+    sample.light.radius = 320;
+    sample.light.normalStrength = 2.5f;
+    sample.light.shadowStrength = 0.64f;
+    sample.light.lightHeight = 285;
+    sample.light.invertHeight = true;
+    sample.light.adaptiveColor = sample.light.shadowsEnabled = false;
+    sample.excluded = { L"Editor.exe", L"Music & Video.exe" };
+    bool ok = sample.Save(root) && !StartupEnabled(root) && SetStartup(true, root) && StartupEnabled(root);
+    Settings loaded;
+    loaded.Load(root);
+    ok = ok && loaded.preset == 2 && loaded.paused && !loaded.motion && !loaded.ripple &&
+         !loaded.audio && loaded.light.radius == 320 && loaded.light.normalStrength == 2.5f &&
+         loaded.light.shadowStrength == 0.64f && loaded.light.lightHeight == 285 &&
+         loaded.light.invertHeight && !loaded.light.adaptiveColor && !loaded.light.shadowsEnabled &&
+         loaded.excluded == sample.excluded && loaded.excluded.count(L"EDITOR.EXE");
+    ok = ok && SetStartup(false, root) && !StartupEnabled(root) && Settings{}.Save(root);
+    Settings reset;
+    reset.Load(root);
+    ok = ok && reset.excluded.empty() && reset.audio && reset.motion && reset.ripple &&
+         !reset.paused && reset.preset == 0 && reset.light.radius == LightParams{}.radius;
+    RegCloseKey(root);
+    return RegDeleteTreeW(HKEY_CURRENT_USER, path.c_str()) == ERROR_SUCCESS && ok;
+}

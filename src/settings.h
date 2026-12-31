@@ -29,6 +29,7 @@ struct Settings
 
 bool StartupEnabled(HKEY root = HKEY_CURRENT_USER);
 bool SetStartup(bool enable, HKEY root = HKEY_CURRENT_USER);
+bool TestSettings();
 AppNames ListedApps(const AppNames& excluded);
 
 class AppFilter

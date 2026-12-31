@@ -333,6 +333,12 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int)
 {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
+    if (lpCmdLine && wcsstr(lpCmdLine, L"--settings-test"))
+    {
+        const bool ok = TestSettings();
+        WriteOutputLine(ok ? "settings=OK" : "settings=FAIL");
+        return ok ? 0 : 13;
+    }
     const bool selfTest = HasSelfTestFlag(lpCmdLine);
 
     if (lpCmdLine && wcsstr(lpCmdLine, L"--audio-test"))
@@ -384,6 +390,20 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int)
             break;
         case AppAction::ExclusionsChanged:
             break;
+        case AppAction::RestoreDefaults:
+            if (MessageBoxExW(nullptr, L"Restore all settings, clear excluded apps and turn off Start with Windows?",
+                            L"Restore Defaults", MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION | MB_TOPMOST, 0x0409) != IDYES)
+                return;
+            if (!SetStartup(false))
+            {
+                MessageBoxExW(nullptr, L"Could not turn off startup. Settings were left unchanged.", L"Delight", MB_ICONERROR, 0x0409);
+                return;
+            }
+            settings = {};
+            presets[0].Apply(params);
+            window.ClearClicks();
+            break;
+
         case AppAction::CyclePreset:
         {
             presetIndex = (presetIndex + 1) % presetCount;
