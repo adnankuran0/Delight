@@ -1,66 +1,71 @@
 # Delight
 
-Masaüstünü **DXGI Desktop Duplication** ile GPU üzerinde sıfır kopyalamayla yakalayıp, imlecin etrafındaki dokudan gerçek zamanlı **yükseklik haritası (heightmap) → normal map → 3B nokta ışık** hesaplayan şeffaf ve tıklama geçiren Windows overlay prototipi.
+Delight turns your cursor into a moving light on the Windows desktop. Text, icons and images appear raised as the light passes over them. Clicks send ripples across the surface, and bass hits can pulse the light. The overlay lets clicks pass through to your apps.
 
-## Çoklu monitör
+## Getting started
 
-Genişletilmiş masaüstünde ışık imlecin bulunduğu ekrana otomatik geçer. Her ekran için bağlı olduğu ekran kartında ayrı bir DXGI yakalama oturumu ve şeffaf pencere hazırlanır. Yalnızca etkin ekranda çizim yapılır. Tepsi ayarları ve kısayollar tüm ekranlarda ortaktır. Windows ekran düzeni değiştiğinde ekranlar yeniden algılanır.
+Run `Delight.exe` and right-click its notification area icon to open the menu. Press **Ctrl+Alt+P** to pause or resume and **Ctrl+Alt+Q** to exit.
 
-## Mimari
+### Preferences
 
-- **Direct3D 11 + DXGI Desktop Duplication (`IDXGIOutputDuplication`)**: Ekran tamponunu CPU'ya kopyalamadan GPU'da tutar; masaüstü sabitken son kareyi yeniden kullanır.
-- **DirectComposition (`DXGI_ALPHA_MODE_PREMULTIPLIED`)**: Ekran boyutunda şeffaf, en üstte (`WS_EX_TOPMOST`) ve tıklama geçiren (`WS_EX_TRANSPARENT` + `WM_NCHITTEST -> HTNOWHERE`) bir host pencereye yalnızca imleç etrafındaki `2R × 2R` alanı çizer.
-- **Kendi kendini yakalamayı engelleme**: `SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE)` sayesinde overlay gözle görünür ama ekran yakalamaya girmez (geri besleme döngüsü oluşmaz).
-- **HLSL Shader (`shaders/delight.hlsl`)**: Çok ölçekli Scharr filtresiyle yüzey normali çıkarır, imlecin üzerinde sanal bir 3B ışık (diffuse + Blinn-Phong specular + yumuşak radial geçiş) uygular.
+Delight saves your preset, light adjustments, effects, pause state and app exclusions under `HKEY_CURRENT_USER\Software\Delight`. Tray commands and keyboard shortcuts save changes immediately.
 
-- **GPU dalga simülasyonu** her tıklama için 320 × 320 piksellik alanı 128 × 128 hücrede işler. Her tıklamada engel haritası bir kez hazırlanır. İnce yazı çizgilerinin etkisi yalnızca bu haritada filtrelenir. Yansıma sınırları 0,63–0,77 geçiş aralığı veya belirgin yerel yükseklik farkı kullanılarak her hücrede ofsetsiz belirlenir. Üç bağımsız alan 70 Hz sabit zaman adımıyla güncellenir. Etkin dalga yokken simülasyon çizim çağrısı yapılmaz.
+- **Start with Windows** starts this copy of Delight when you sign in. It is off by default. The setting uses the current user's Windows Run key. If you move the executable, turn this option on again from its new location.
+- **Excluded Apps** lists open apps and previously excluded apps. Open the app first, then check its executable name in this menu. Delight hides the overlay and stops capturing frames and analyzing audio while that app has focus. Uncheck it to allow it again, even after the app closes. Matching ignores case and applies to every executable with the same filename. Windows may prevent Delight from identifying some protected processes.
+- **Restore Defaults** asks for confirmation, resets all effects and adjustments, resumes the overlay, clears exclusions and disables automatic startup.
 
-## Derleme
+### Effects
 
-Visual Studio 2022 + CMake ile:
+**Motion Response** makes the light follow the pointer with a slight delay. Fast movements shrink its radius by up to 45%. **Adaptive Color** follows nearby colors and returns to the preset color over neutral areas.
 
-```powershell
-cmake -B build -G "Visual Studio 17 2022" -A x64
-cmake --build build --config Release
-```
+**Music Visualizer** uses WASAPI loopback to analyze the default audio output. It does not use the microphone or save recordings. Bass hits briefly reduce direct light intensity by up to 82% without changing the radius. Motion, adaptive color and music response are enabled by default.
 
-## Çalıştırma
+**Click Ripples** supports three overlapping waves. A left click lasts 1.2 seconds. A right click produces a smaller wave lasting 0.72 seconds. Delight fades out during full-screen use and after ten seconds of inactivity.
 
-```powershell
-.\build\Release\Delight.exe
-```
+## Keyboard shortcuts
 
-Sistem tepsisindeki simgeye sağ tıklayarak veya aşağıdaki kısayollarla kontrol edebilirsiniz.
+Hold **Ctrl+Alt** and press the key shown below.
 
-### Otomatik Doğrulama (`--self-test`)
-
-Her ekranın konumunu ve çözünürlüğünü raporlar. Yakalama, çizim ve ekranlar arası pencere geçişini sınar.
-
-```powershell
-.\build\Release\Delight.exe --self-test
-```
-
-Sistem tepsisi menüsündeki **Hız ve ivme tepkisi** varsayılan olarak açıktır. Işık imleci hafifçe geriden takip eder. Hız arttıkça yarıçap en fazla %45 küçülür ve imleç durduğunda eski boyutuna döner.
-
-### Ses modu
-
-Sistem tepsisindeki **Ses modu (Müzik görselleştirici)** seçeneğiyle açılıp kapatılır. Varsayılan olarak açıktır. Bas seviyesini sürekli izler. Güçlü vuruşlarda ışık hızlıca kısılır, bas uzun süre devam ettiğinde normal parlaklığına yaklaşır. Sürekli basın üzerine gelen vuruşlara tepki vermeye devam eder. Doğrudan ışık şiddeti en fazla %82 azalır.
-
-Ses modu WASAPI Loopback ile varsayılan ses çıkışını dinler. Mikrofonu kullanmaz, ses kaydetmez ve yarıçapı değiştirmez. Hız ve ivme tepkisi bağımsız çalışır. `--audio-test` sentetik sinyallerle ses tepkisini ve WASAPI bağlantısını sınar.
-
-## Kısayollar
-
-| Kısayol | İşlev |
+| Key | Action |
 | --- | --- |
-| `Ctrl + Alt + P` | Duraklat / Devam et |
-| `Ctrl + Alt + M` | Fırçalanmış Metal, Doğal Satin ve Stüdyo Işık arasında geçiş yapar. Yalnızca ışık şiddeti ve rengi değişir. |
-| `Ctrl + Alt + S` | Gölgeleri aç / kapat |
-| `Ctrl + Alt + C` | Otomatik ışık rengini aç / kapat. Varsayılan olarak açık. İmleç çevresindeki baskın renge yumuşakça uyum sağlar, nötr alanlarda seçili modun rengine döner. |
-| `Ctrl + Alt + F` | Tıklama dalgasını aç / kapat (varsayılan olarak açık). Sol tıklamada dalga 1,2 saniye sürer. Sağ tıklamada daha küçük ve hafif bir dalga 0,72 saniyede sönümlenir. Son üç tıklamanın dalgaları aynı anda görünebilir. |
-| `Ctrl + Alt + I` | Heightmap yüksekliğini ters çevir |
-| `Ctrl + Alt + R` | `shaders/delight.hlsl` dosyasını canlı yeniden yükle |
-| `Ctrl + Alt + ↑ / ↓` | Işık yarıçapını artır / azalt (`100–600 px`) |
-| `Ctrl + Alt + → / ←` | Kabartma şiddetini (`normalStrength`) artır / azalt (`0.5–8.0`) |
-| `Ctrl + Alt + PageUp / PageDown` | Gölge yoğunluğunu artır / azalt (`0.1–1.0`) |
-| `Ctrl + Alt + Home / End` | Işık Z yüksekliğini artır / azalt (`60–500 px`) |
-| `Ctrl + Alt + Q` | Çıkış |
+| P | Pause or resume |
+| M | Cycle through Brushed Metal, Natural Satin and Studio Light. Only intensity and color change. |
+| S | Toggle shadows |
+| C | Toggle adaptive color |
+| F | Toggle click ripples |
+| I | Invert the height map |
+| R | Reload `shaders/delight.hlsl` |
+| Up / Down | Increase or decrease radius (100–600 px) |
+| Right / Left | Increase or decrease surface relief (0.5–8.0) |
+| Page Up / Page Down | Increase or decrease shadow strength (0.1–1.0) |
+| Home / End | Raise or lower the light (60–500 px) |
+| Q | Exit |
+
+## Build and run
+
+Use Visual Studio 2022 with the C++ desktop workload, a Windows SDK and CMake 3.20 or later. Run these commands in PowerShell from the repository root.
+
+```powershell
+cmake -S . -B build/motion -G "Visual Studio 17 2022" -A x64
+cmake --build build/motion --config Release
+.\build\motion\Release\Delight.exe
+```
+
+## Diagnostics
+
+```powershell
+$exe = '.\build\motion\Release\Delight.exe'
+& $exe --settings-test | Out-String
+& $exe --self-test | Out-String
+& $exe --self-test-transfer | Out-String
+& $exe --audio-test | Out-String
+```
+
+The settings test checks persistence, app names, startup and reset in a temporary registry key. The display tests report monitor bounds, capture and render adapters, shader readiness and overlay routing. The transfer test exercises separate devices even on a single GPU. The audio test checks synthetic bass signals and the WASAPI connection.
+
+## How it works
+
+- **Displays.** Each monitor has a DXGI Desktop Duplication session and a transparent DirectComposition window. Only the monitor under the pointer draws the effect. Delight detects display layout changes and shares preferences across monitors.
+- **Hybrid graphics.** Capture runs on the adapter connected to each display. Rendering prefers the first high-performance hardware adapter and falls back to the display adapter if initialization fails. Transferring updated frames between GPUs uses system memory and can increase latency and power consumption. Check `captureGPU` and `renderGPU` in the display test output.
+- **Lighting.** Direct3D 11 reuses the last frame when the desktop is static. A multiscale Scharr filter converts local height differences into surface normals. The shader combines diffuse light, Blinn–Phong highlights and a soft radial edge. The overlay requests capture exclusion with `WDA_EXCLUDEFROMCAPTURE` to prevent feedback.
+- **Ripples.** Each wave covers 320 × 320 pixels on a 128 × 128 grid. The GPU builds an obstacle map once per click, filtering thin text strokes. Reflections use a 0.63–0.77 transition or a significant local height difference. Three independent fields advance at 70 Hz. Simulation draw calls stop when no waves remain.
