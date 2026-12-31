@@ -5,6 +5,7 @@
 #include "renderer.h"
 
 #include <windows.h>
+#include <dxgi1_6.h>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -187,12 +188,30 @@ namespace
         return !displays.empty();
     }
 
-    bool BuildDisplays(HINSTANCE instance, Displays& displays)
+    std::string AdapterName(IDXGIAdapter1* adapter)
+    {
+        DXGI_ADAPTER_DESC1 desc{};
+        char name[512]{};
+        if (FAILED(adapter->GetDesc1(&desc))) return "unknown";
+        WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1, name, sizeof(name), nullptr, nullptr);
+        return name;
+    }
+
+    bool BuildDisplays(HINSTANCE instance, Displays& displays, bool testTransfer = false)
     {
         using Microsoft::WRL::ComPtr;
         displays.clear();
         ComPtr<IDXGIFactory1> factory;
         if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory)))) return false;
+
+        ComPtr<IDXGIFactory6> factory6;
+        ComPtr<IDXGIAdapter1> preferred;
+        DXGI_ADAPTER_DESC1 high{};
+        if (SUCCEEDED(factory.As(&factory6)) &&
+            SUCCEEDED(factory6->EnumAdapterByGpuPreference(0, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE,
+                IID_PPV_ARGS(&preferred))) &&
+            (FAILED(preferred->GetDesc1(&high)) || (high.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)))
+            preferred.Reset();
 
         bool complete = true;
         ComPtr<IDXGIAdapter1> adapter;
@@ -203,30 +222,44 @@ namespace
             {
                 DXGI_OUTPUT_DESC desc{};
                 if (FAILED(output->GetDesc(&desc)) || !desc.AttachedToDesktop) continue;
-                auto display = std::make_unique<Display>();
-                auto& renderer = display->renderer;
-                auto& capture = display->capture;
-                auto& window = display->window;
-                const RECT rect = desc.DesktopCoordinates;
-                DEVMODEW mode{};
-                mode.dmSize = sizeof(mode);
-                if (EnumDisplaySettingsW(desc.DeviceName, ENUM_CURRENT_SETTINGS, &mode) &&
-                    mode.dmDisplayFrequency > 1)
-                    display->period = std::chrono::nanoseconds(1000000000LL / mode.dmDisplayFrequency);
-                std::string error;
-                if (!renderer.CreateDevice(adapter.Get()) ||
-                    !capture.Initialize(output.Get(), renderer.GetDevice(), renderer.GetContext()) ||
-                    !window.Create(instance, rect, {}) ||
-                    !renderer.InitializeSwapChainAndDComp(window.GetHwnd(), rect.right - rect.left, rect.bottom - rect.top) ||
-                    !renderer.LoadShaders(&error))
+                DXGI_ADAPTER_DESC1 local{};
+                const bool remote = preferred && SUCCEEDED(adapter->GetDesc1(&local)) &&
+                    (local.AdapterLuid.LowPart != high.AdapterLuid.LowPart ||
+                     local.AdapterLuid.HighPart != high.AdapterLuid.HighPart);
+                const auto before = displays.size();
+                for (int attempt = 0; attempt <= (remote && !testTransfer ? 1 : 0); ++attempt)
                 {
-                    WriteOutputLine("displayInit=FAIL adapter=" + std::to_string(a) +
-                                    " output=" + std::to_string(i) + " " + error);
-                    complete = false;
-                    continue;
+                    const bool transfer = testTransfer || (remote && attempt == 0);
+                    auto renderAdapter = remote && transfer ? preferred.Get() : adapter.Get();
+                    auto display = std::make_unique<Display>();
+                    auto& renderer = display->renderer;
+                    auto& capture = display->capture;
+                    auto& window = display->window;
+                    const RECT rect = desc.DesktopCoordinates;
+                    DEVMODEW mode{};
+                    mode.dmSize = sizeof(mode);
+                    if (EnumDisplaySettingsW(desc.DeviceName, ENUM_CURRENT_SETTINGS, &mode) &&
+                        mode.dmDisplayFrequency > 1)
+                        display->period = std::chrono::nanoseconds(1000000000LL / mode.dmDisplayFrequency);
+                    std::string error;
+                    if (!renderer.CreateDevice(renderAdapter) ||
+                        !capture.Initialize(output.Get(), renderer.GetDevice(), renderer.GetContext(), transfer ? adapter.Get() : nullptr) ||
+                        !window.Create(instance, rect, {}) ||
+                        !renderer.InitializeSwapChainAndDComp(window.GetHwnd(), rect.right - rect.left, rect.bottom - rect.top) ||
+                        !renderer.LoadShaders(&error))
+                    {
+                        WriteOutputLine("displayInit=FAIL adapter=" + std::to_string(a) +
+                                        " output=" + std::to_string(i) + " " + error);
+                        continue;
+                    }
+                    display->bounds = rect;
+                    displays.push_back(std::move(display));
+                    WriteOutputLine("captureGPU=" + AdapterName(adapter.Get()) +
+                                    " renderGPU=" + AdapterName(renderAdapter) +
+                                    " transfer=" + (transfer ? "yes" : "no"));
+                    break;
                 }
-                display->bounds = rect;
-                displays.push_back(std::move(display));
+                if (displays.size() == before) complete = false;
             }
         }
         return complete && !displays.empty();
@@ -402,7 +435,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int)
 
     // A single hidden owner keeps hotkeys, raw input and tray state across display changes.
     if (!window.Create(hInstance, RECT{0, 0, 1, 1}, onAction)) return 3;
-    const bool complete = BuildDisplays(hInstance, displays);
+    const bool complete = BuildDisplays(hInstance, displays,
+        selfTest && wcsstr(lpCmdLine, L"--self-test-transfer"));
     if (selfTest)
     {
         WriteOutputLine("displays=" + std::to_string(displays.size()));

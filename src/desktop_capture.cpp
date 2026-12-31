@@ -2,7 +2,8 @@
 
 using Microsoft::WRL::ComPtr;
 
-bool DesktopCapture::Initialize(IDXGIOutput* output, ID3D11Device* device, ID3D11DeviceContext* context)
+bool DesktopCapture::Initialize(IDXGIOutput* output, ID3D11Device* device, ID3D11DeviceContext* context,
+                    IDXGIAdapter* separateCaptureAdapter)
 {
     m_device = device;
     m_context = context;
@@ -15,6 +16,17 @@ bool DesktopCapture::Initialize(IDXGIOutput* output, ID3D11Device* device, ID3D1
     if (!m_device || !m_context)
     {
         return false;
+    }
+
+    // DuplicateOutput requires a device on the adapter driving this monitor.
+    m_captureDevice.Reset();
+    m_captureContext.Reset();
+    m_readback.Reset();
+    if (separateCaptureAdapter)
+    {
+        if (FAILED(D3D11CreateDevice(separateCaptureAdapter, D3D_DRIVER_TYPE_UNKNOWN, nullptr,
+            D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0, D3D11_SDK_VERSION,
+            &m_captureDevice, nullptr, &m_captureContext))) return false;
     }
 
     DXGI_OUTPUT_DESC outputDesc = {};
@@ -40,7 +52,7 @@ bool DesktopCapture::RecreateDuplication()
         return false;
     }
 
-    HRESULT hr = m_output1->DuplicateOutput(m_device.Get(), &m_duplication);
+    HRESULT hr = m_output1->DuplicateOutput(m_captureDevice ? m_captureDevice.Get() : m_device.Get(), &m_duplication);
     if (FAILED(hr))
     {
         m_lastReinitAttemptMs = GetTickCount64();
@@ -114,6 +126,19 @@ CaptureResult DesktopCapture::AcquireFrame(UINT timeoutMs)
                 copyDesc.CPUAccessFlags = 0;
                 copyDesc.MiscFlags = 0;
 
+                if (m_captureDevice)
+                {
+                    auto staging = copyDesc;
+                    staging.Usage = D3D11_USAGE_STAGING;
+                    staging.BindFlags = 0;
+                    staging.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+                    if (FAILED(m_captureDevice->CreateTexture2D(&staging, nullptr, m_readback.ReleaseAndGetAddressOf())))
+                    {
+                        m_duplication->ReleaseFrame();
+                        return CaptureResult::Error;
+                    }
+                }
+
                 if (SUCCEEDED(m_device->CreateTexture2D(&copyDesc, nullptr, &m_desktopTex)))
                 {
                     if (SUCCEEDED(m_device->CreateShaderResourceView(m_desktopTex.Get(), nullptr, &m_desktopSRV)))
@@ -131,7 +156,21 @@ CaptureResult DesktopCapture::AcquireFrame(UINT timeoutMs)
 
             if (m_desktopTex && m_desktopSRV)
             {
-                m_context->CopyResource(m_desktopTex.Get(), acquiredTex.Get());
+                if (m_captureDevice)
+                {
+                    // D3D11 resources cannot be copied directly between different GPUs.
+                    m_captureContext->CopyResource(m_readback.Get(), acquiredTex.Get());
+                    D3D11_MAPPED_SUBRESOURCE data{};
+                    if (FAILED(m_captureContext->Map(m_readback.Get(), 0, D3D11_MAP_READ, 0, &data)))
+                    {
+                        m_duplication->ReleaseFrame();
+                        return CaptureResult::Error;
+                    }
+                    m_context->UpdateSubresource(m_desktopTex.Get(), 0, nullptr, data.pData, data.RowPitch, 0);
+                    m_captureContext->Unmap(m_readback.Get(), 0);
+                }
+                else
+                    m_context->CopyResource(m_desktopTex.Get(), acquiredTex.Get());
                 m_dirty = true;
                 m_hasFrame = true;
             }
@@ -139,7 +178,7 @@ CaptureResult DesktopCapture::AcquireFrame(UINT timeoutMs)
     }
 
     m_duplication->ReleaseFrame();
-    return CaptureResult::Updated;
+    return m_hasFrame ? CaptureResult::Updated : CaptureResult::Error;
 }
 
 // An excluded overlay can still trigger desktop presents. Compare actual pixels

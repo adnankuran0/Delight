@@ -21,7 +21,8 @@ public:
     DesktopCapture(const DesktopCapture&) = delete;
     DesktopCapture& operator=(const DesktopCapture&) = delete;
 
-    bool Initialize(IDXGIOutput* output, ID3D11Device* device, ID3D11DeviceContext* context);
+    bool Initialize(IDXGIOutput* output, ID3D11Device* device, ID3D11DeviceContext* context,
+                    IDXGIAdapter* separateCaptureAdapter);
     CaptureResult AcquireFrame(UINT timeoutMs);
 
     void Suspend() { m_duplication.Reset(); m_hasFrame = false; }
@@ -36,6 +37,9 @@ private:
 
     Microsoft::WRL::ComPtr<ID3D11Device> m_device;
     Microsoft::WRL::ComPtr<ID3D11DeviceContext> m_context;
+    Microsoft::WRL::ComPtr<ID3D11Device> m_captureDevice;
+    Microsoft::WRL::ComPtr<ID3D11DeviceContext> m_captureContext;
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> m_readback;
     Microsoft::WRL::ComPtr<IDXGIOutput1> m_output1;
     Microsoft::WRL::ComPtr<IDXGIOutputDuplication> m_duplication;
     Microsoft::WRL::ComPtr<ID3D11Texture2D> m_desktopTex;
