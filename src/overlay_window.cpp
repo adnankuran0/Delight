@@ -146,7 +146,7 @@ bool OverlayWindow::AddTrayIcon()
         LR_DEFAULTCOLOR
     ));
     nid.hIcon = m_trayIcon ? m_trayIcon : LoadIconW(m_hInstance, MAKEINTRESOURCEW(IDI_DELIGHT_ICON));
-    lstrcpynW(nid.szTip, L"Delight - Masaüstü Işıklandırma", ARRAYSIZE(nid.szTip));
+    lstrcpynW(nid.szTip, L"Delight - Desktop Lighting", ARRAYSIZE(nid.szTip));
 
     m_trayIconAdded = (Shell_NotifyIconW(NIM_ADD, &nid) != FALSE);
     return m_trayIconAdded;
@@ -267,17 +267,17 @@ void OverlayWindow::ShowTrayMenu()
         return;
     }
 
-    AppendMenuW(menu, MF_STRING | (m_paused ? MF_CHECKED : 0), kMenuTogglePause, L"Duraklat / Devam Et (Ctrl+Alt+P)");
-    AppendMenuW(menu, MF_STRING, kMenuCyclePreset, L"Işık Modunu Değiştir (Ctrl+Alt+M)");
-    AppendMenuW(menu, MF_STRING | (m_adaptiveColor ? MF_CHECKED : 0), kMenuColor, L"Otomatik ışık rengi (Ctrl+Alt+C)");
-    AppendMenuW(menu, MF_STRING | (m_audioEnabled ? MF_CHECKED : 0), kMenuAudio, L"Ses modu (Müzik görselleştirici)");
-    AppendMenuW(menu, MF_STRING | (m_motionEnabled ? MF_CHECKED : 0), kMenuMotion, L"Hız ve ivme tepkisi");
-    AppendMenuW(menu, MF_STRING | (m_rippleEnabled ? MF_CHECKED : 0), kMenuRipple, L"Tıklama dalgası (Ctrl+Alt+F)");
-    AppendMenuW(menu, MF_STRING | (m_shadowsEnabled ? MF_CHECKED : 0), kMenuToggleShadows, L"Gölgeler (Ctrl+Alt+S)");
-    AppendMenuW(menu, MF_STRING | (m_inverted ? MF_CHECKED : 0), kMenuInvertHeight, L"Yüksekliği Ters Çevir (Ctrl+Alt+I)");
-    AppendMenuW(menu, MF_STRING, kMenuReloadShader, L"Shader Yeniden Yükle (Ctrl+Alt+R)");
+    AppendMenuW(menu, MF_STRING | (m_paused ? MF_CHECKED : 0), kMenuTogglePause, L"Pause / Resume (Ctrl+Alt+P)");
+    AppendMenuW(menu, MF_STRING, kMenuCyclePreset, L"Cycle Preset (Ctrl+Alt+M)");
+    AppendMenuW(menu, MF_STRING | (m_adaptiveColor ? MF_CHECKED : 0), kMenuColor, L"Adaptive Color (Ctrl+Alt+C)");
+    AppendMenuW(menu, MF_STRING | (m_audioEnabled ? MF_CHECKED : 0), kMenuAudio, L"Music Visualizer");
+    AppendMenuW(menu, MF_STRING | (m_motionEnabled ? MF_CHECKED : 0), kMenuMotion, L"Motion Response");
+    AppendMenuW(menu, MF_STRING | (m_rippleEnabled ? MF_CHECKED : 0), kMenuRipple, L"Click Ripples (Ctrl+Alt+F)");
+    AppendMenuW(menu, MF_STRING | (m_shadowsEnabled ? MF_CHECKED : 0), kMenuToggleShadows, L"Shadows (Ctrl+Alt+S)");
+    AppendMenuW(menu, MF_STRING | (m_inverted ? MF_CHECKED : 0), kMenuInvertHeight, L"Invert Height Map (Ctrl+Alt+I)");
+    AppendMenuW(menu, MF_STRING, kMenuReloadShader, L"Reload Shader (Ctrl+Alt+R)");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(menu, MF_STRING, kMenuExit, L"Çıkış (Ctrl+Alt+Q)");
+    AppendMenuW(menu, MF_STRING, kMenuExit, L"Exit (Ctrl+Alt+Q)");
 
     POINT pt = {};
     GetCursorPos(&pt);

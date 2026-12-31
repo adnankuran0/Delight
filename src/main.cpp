@@ -449,7 +449,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int)
     }
     if (displays.empty())
     {
-        MessageBoxW(nullptr, L"Hiçbir ekran için masaüstü yakalama başlatılamadı.", L"Delight", MB_ICONERROR);
+        MessageBoxExW(nullptr, L"Could not start desktop capture on any display.", L"Delight", MB_ICONERROR, 0x0409);
         return 2;
     }
 

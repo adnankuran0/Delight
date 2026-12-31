@@ -49,9 +49,9 @@ namespace
 
     // Preserve each preset's diffuse intensity and the default reflection balance.
     constexpr LightingPreset kPresets[] = {
-        { L"Fırçalanmış Metal", 1.0f,          { 0.90f, 0.95f, 1.00f } },
-        { L"Doğal Satin",       0.38f / 0.34f, { 1.00f, 0.96f, 0.91f } },
-        { L"Stüdyo Işık",       0.62f / 0.34f, { 1.00f, 0.90f, 0.76f } }
+        { L"Brushed Metal", 1.0f,          { 0.90f, 0.95f, 1.00f } },
+        { L"Natural Satin",       0.38f / 0.34f, { 1.00f, 0.96f, 0.91f } },
+        { L"Studio Light",       0.62f / 0.34f, { 1.00f, 0.90f, 0.76f } }
     };
 
     bool CompileShaderEntry(
