@@ -356,6 +356,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int)
     auto& params = settings.light;
     auto& presetIndex = settings.preset;
     auto& paused = settings.paused;
+    AppFilter appFilter;
     ULONGLONG retryAt = 0;
 
     OverlayWindow window;
@@ -380,6 +381,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int)
         case AppAction::ToggleRipple:
             settings.ripple = !settings.ripple;
             window.ClearClicks();
+            break;
+        case AppAction::ExclusionsChanged:
             break;
         case AppAction::CyclePreset:
         {
@@ -505,7 +508,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int)
         }
 
         POINT pt{};
-        const bool tracking = !paused && GetCursorPos(&pt);
+        const bool blocked = appFilter.Blocked(settings.excluded);
+        window.SetBlocked(blocked);
+        const bool tracking = !paused && !blocked && GetCursorPos(&pt);
         Display* next = tracking ? DisplayAt(displays, pt) : nullptr;
         if (next != active)
         {
@@ -520,7 +525,10 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int)
         if (!active)
         {
             audio.Close();
+            if (blocked)
+                for (auto& display : displays) display->capture.Suspend();
             if (paused) WaitMessage();
+            else if (blocked) MsgWaitForMultipleObjects(0, nullptr, FALSE, 80, QS_ALLINPUT);
             else Sleep(16);
             continue;
         }

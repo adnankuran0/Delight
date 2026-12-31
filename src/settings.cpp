@@ -1,5 +1,6 @@
 #include "settings.h"
 #include <cmath>
+#include <vector>
 
 namespace
 {
@@ -14,7 +15,54 @@ namespace
         return L"\"" + std::wstring(path) + L"\"";
     }
 
+    std::wstring ProcessName(DWORD pid)
+    {
+        HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+        if (!process) return {};
+        wchar_t path[32768];
+        DWORD size = ARRAYSIZE(path);
+        bool ok = QueryFullProcessImageNameW(process, 0, path, &size);
+        CloseHandle(process);
+        if (!ok) return {};
+        auto slash = wcsrchr(path, L'\\');
+        return slash ? slash + 1 : path;
+    }
 
+    BOOL CALLBACK CollectApp(HWND hwnd, LPARAM data)
+    {
+        if (!IsWindowVisible(hwnd) || !GetWindowTextLengthW(hwnd) ||
+            (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOOLWINDOW)) return TRUE;
+        DWORD pid = 0;
+        GetWindowThreadProcessId(hwnd, &pid);
+        if (pid && pid != GetCurrentProcessId())
+        {
+            auto name = ProcessName(pid);
+            if (!name.empty()) reinterpret_cast<AppNames*>(data)->insert(name);
+        }
+        return TRUE;
+    }
+}
+
+AppNames ListedApps(const AppNames& excluded)
+{
+    AppNames names = excluded;
+    EnumWindows(CollectApp, reinterpret_cast<LPARAM>(&names));
+    return names;
+}
+
+bool AppFilter::Blocked(const AppNames& excluded)
+{
+    if (excluded.empty()) return false;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+    const auto now = GetTickCount64();
+    if (pid != lastPid || now >= refresh)
+    {
+        lastPid = pid;
+        name = pid ? ProcessName(pid) : L"";
+        refresh = now + 2000;
+    }
+    return excluded.count(name) != 0;
 }
 
 bool StartupEnabled(HKEY root)
@@ -65,7 +113,15 @@ void Settings::Load(HKEY root)
     motion = read(L"Motion", motion) != 0;
     ripple = read(L"Ripple", ripple) != 0;
 
-
+    DWORD bytes = 0;
+    if (RegGetValueW(root, preferences, L"ExcludedApps", RRF_RT_REG_MULTI_SZ,
+                     nullptr, nullptr, &bytes) == ERROR_SUCCESS && bytes <= 1024 * 1024)
+    {
+        std::vector<wchar_t> names(bytes / sizeof(wchar_t) + 2);
+        if (RegGetValueW(root, preferences, L"ExcludedApps", RRF_RT_REG_MULTI_SZ,
+                         nullptr, names.data(), &bytes) == ERROR_SUCCESS)
+            for (auto p = names.data(); *p; p += wcslen(p) + 1) excluded.insert(p);
+    }
 }
 
 bool Settings::Save(HKEY root) const
@@ -90,6 +146,17 @@ bool Settings::Save(HKEY root) const
     write(L"Audio", audio);
     write(L"Motion", motion);
     write(L"Ripple", ripple);
+    std::wstring names;
+    for (const auto& name : excluded)
+    {
+        names += name;
+        names += L'\0';
+    }
+    if (names.empty()) names += L'\0';
+    if (RegSetValueExW(key, L"ExcludedApps", 0, REG_MULTI_SZ,
+                       reinterpret_cast<const BYTE*>(names.c_str()),
+                       static_cast<DWORD>((names.size() + 1) * sizeof(wchar_t))) != ERROR_SUCCESS)
+        ok = false;
     RegCloseKey(key);
     return ok;
 }

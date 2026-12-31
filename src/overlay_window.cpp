@@ -18,6 +18,7 @@ namespace
     constexpr UINT kMenuColor = 1009;
     constexpr int kHotkeyColor = 17;
     constexpr UINT kMenuStartup = 1012;
+    constexpr UINT kFirstApp = 2000;
     constexpr UINT kMenuAudio = 1011;
     constexpr UINT kMenuMotion = 1008;
     constexpr UINT kMenuRipple = 1007;
@@ -268,6 +269,24 @@ void OverlayWindow::ShowTrayMenu()
     item(kMenuReloadShader, L"Reload Shader\tCtrl+Alt+R");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
 
+    const auto apps = ListedApps(settings.excluded);
+    if (HMENU submenu = CreatePopupMenu())
+    {
+        UINT id = kFirstApp;
+        for (const auto& name : apps)
+        {
+            std::wstring label;
+            for (auto c : name)
+            {
+                if (c == L'&') label += L'&';
+                label += c;
+            }
+            AppendMenuW(submenu, MF_STRING | (settings.excluded.count(name) ? MF_CHECKED : 0),
+                        id++, label.c_str());
+        }
+        if (apps.empty()) AppendMenuW(submenu, MF_GRAYED, 0, L"No open apps");
+        AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(submenu), L"Excluded Apps");
+    }
     const bool startup = StartupEnabled();
     item(kMenuStartup, L"Start with Windows", startup);
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
@@ -280,7 +299,13 @@ void OverlayWindow::ShowTrayMenu()
                                    pt.x, pt.y, 0, m_hwnd, nullptr);
     PostMessageW(m_hwnd, WM_NULL, 0, 0);
     DestroyMenu(menu);
-    if (selected == kMenuStartup)
+    if (selected >= kFirstApp && selected - kFirstApp < apps.size())
+    {
+        const auto& name = *std::next(apps.begin(), selected - kFirstApp);
+        if (!settings.excluded.erase(name)) settings.excluded.insert(name);
+        m_onAction(AppAction::ExclusionsChanged);
+    }
+    else if (selected == kMenuStartup)
     {
         if (!SetStartup(!startup))
             MessageBoxExW(nullptr, L"Could not change the startup setting.", L"Delight", MB_ICONERROR, 0x0409);
@@ -327,7 +352,7 @@ LRESULT OverlayWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam
     }
     case WM_INPUT:
     {
-        if (m_settings && m_settings->ripple && !m_settings->paused)
+        if (m_settings && m_settings->ripple && !m_settings->paused && !m_blocked)
         {
             RAWINPUT input = {};
             UINT size = sizeof(input);

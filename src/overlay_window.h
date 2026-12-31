@@ -23,6 +23,7 @@ enum class AppAction
     ToggleAudio,
     ToggleMotion,
     ToggleRipple,
+    ExclusionsChanged,
     Exit
 };
 
@@ -48,6 +49,7 @@ public:
 
     void BindSettings(Settings& settings) { m_settings = &settings; }
     void ClearClicks() { m_clicks = {}; }
+    void SetBlocked(bool blocked) { m_blocked = blocked; if (blocked) ClearClicks(); }
     ClickRipples GetRipples(const RECT& bounds) const;
     bool TakeDisplayChange() { bool changed = m_displayChanged; m_displayChanged = false; return changed; }
 
@@ -76,4 +78,5 @@ private:
     size_t m_nextClick = 0;
     bool m_displayChanged = false;
     Settings* m_settings = nullptr;
+    bool m_blocked = false;
 };
