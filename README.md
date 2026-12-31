@@ -80,3 +80,7 @@ The settings test checks persistence, app names, startup and reset in a temporar
 - **Hybrid graphics.** Capture runs on the adapter connected to each display. Rendering prefers the first high-performance hardware adapter and falls back to the display adapter if initialization fails. Transferring updated frames between GPUs uses system memory and can increase latency and power consumption. Check `captureGPU` and `renderGPU` in the display test output.
 - **Lighting.** Direct3D 11 reuses the last frame when the desktop is static. A multiscale Scharr filter converts local height differences into surface normals. The shader combines diffuse light, Blinn–Phong highlights and a soft radial edge. The overlay requests capture exclusion with `WDA_EXCLUDEFROMCAPTURE` to prevent feedback.
 - **Ripples.** Each wave covers 320 × 320 pixels on a 128 × 128 grid. The GPU builds an obstacle map once per click, filtering thin text strokes. Reflections use a 0.63–0.77 transition or a significant local height difference. Three independent fields advance at 70 Hz. Simulation draw calls stop when no waves remain.
+
+## License
+
+Delight is released under the [MIT License](LICENSE).
