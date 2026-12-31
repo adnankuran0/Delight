@@ -2,7 +2,7 @@
 
 #include <windows.h>
 #include <functional>
-#include "click_ripple.h"
+#include "settings.h"
 
 enum class AppAction
 {
@@ -20,6 +20,9 @@ enum class AppAction
     ShadowDown,
     LightHeightUp,
     LightHeightDown,
+    ToggleAudio,
+    ToggleMotion,
+    ToggleRipple,
     Exit
 };
 
@@ -43,13 +46,8 @@ public:
     bool RegisterHotkeys();
     void UnregisterHotkeys();
 
-    void SetPausedState(bool paused);
-    void SetInvertState(bool inverted);
-    void SetAdaptiveColor(bool enabled) { m_adaptiveColor = enabled; }
-    void SetShadowsState(bool enabled);
-
-    bool AudioEnabled() const { return m_audioEnabled; }
-    bool MotionEnabled() const { return m_motionEnabled; }
+    void BindSettings(Settings& settings) { m_settings = &settings; }
+    void ClearClicks() { m_clicks = {}; }
     ClickRipples GetRipples(const RECT& bounds) const;
     bool TakeDisplayChange() { bool changed = m_displayChanged; m_displayChanged = false; return changed; }
 
@@ -77,11 +75,5 @@ private:
     std::array<Click, std::tuple_size_v<ClickRipples>> m_clicks = {};
     size_t m_nextClick = 0;
     bool m_displayChanged = false;
-    bool m_audioEnabled = true;
-    bool m_motionEnabled = true;
-    bool m_rippleEnabled = true;
-    bool m_paused = false;
-    bool m_inverted = false;
-    bool m_adaptiveColor = true;
-    bool m_shadowsEnabled = true;
+    Settings* m_settings = nullptr;
 };

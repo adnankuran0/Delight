@@ -19,6 +19,7 @@ add_custom_command(
 
 add_executable(Delight WIN32
     src/main.cpp
+    src/settings.cpp
     src/overlay_window.cpp
     src/desktop_capture.cpp
     src/renderer.cpp
@@ -48,6 +49,7 @@ target_link_libraries(Delight PRIVATE
     d3dcompiler
     user32
     gdi32
+    advapi32
     ole32
     shell32
 )

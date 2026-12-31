@@ -223,17 +223,6 @@ void OverlayWindow::UnregisterHotkeys()
     m_hotkeysRegistered = false;
 }
 
-void OverlayWindow::SetPausedState(bool paused)
-{
-    m_paused = paused;
-    m_clicks = {};
-}
-
-void OverlayWindow::SetInvertState(bool inverted)
-{
-    m_inverted = inverted;
-}
-
 ClickRipples OverlayWindow::GetRipples(const RECT& bounds) const
 {
     constexpr ULONGLONG fullDurationMs = 1200;
@@ -254,40 +243,41 @@ ClickRipples OverlayWindow::GetRipples(const RECT& bounds) const
     return ripples;
 }
 
-void OverlayWindow::SetShadowsState(bool enabled)
-{
-    m_shadowsEnabled = enabled;
-}
-
 void OverlayWindow::ShowTrayMenu()
 {
+    if (!m_settings) return;
+    auto& settings = *m_settings;
     HMENU menu = CreatePopupMenu();
-    if (!menu)
-    {
-        return;
-    }
-
-    AppendMenuW(menu, MF_STRING | (m_paused ? MF_CHECKED : 0), kMenuTogglePause, L"Pause / Resume (Ctrl+Alt+P)");
-    AppendMenuW(menu, MF_STRING, kMenuCyclePreset, L"Cycle Preset (Ctrl+Alt+M)");
-    AppendMenuW(menu, MF_STRING | (m_adaptiveColor ? MF_CHECKED : 0), kMenuColor, L"Adaptive Color (Ctrl+Alt+C)");
-    AppendMenuW(menu, MF_STRING | (m_audioEnabled ? MF_CHECKED : 0), kMenuAudio, L"Music Visualizer");
-    AppendMenuW(menu, MF_STRING | (m_motionEnabled ? MF_CHECKED : 0), kMenuMotion, L"Motion Response");
-    AppendMenuW(menu, MF_STRING | (m_rippleEnabled ? MF_CHECKED : 0), kMenuRipple, L"Click Ripples (Ctrl+Alt+F)");
-    AppendMenuW(menu, MF_STRING | (m_shadowsEnabled ? MF_CHECKED : 0), kMenuToggleShadows, L"Shadows (Ctrl+Alt+S)");
-    AppendMenuW(menu, MF_STRING | (m_inverted ? MF_CHECKED : 0), kMenuInvertHeight, L"Invert Height Map (Ctrl+Alt+I)");
-    AppendMenuW(menu, MF_STRING, kMenuReloadShader, L"Reload Shader (Ctrl+Alt+R)");
+    if (!menu) return;
+    auto item = [&](UINT id, const wchar_t* label, bool checked = false) {
+        AppendMenuW(menu, MF_STRING | (checked ? MF_CHECKED : 0), id, label);
+    };
+    item(kMenuTogglePause, settings.paused ? L"Resume\tCtrl+Alt+P" : L"Pause\tCtrl+Alt+P");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(menu, MF_STRING, kMenuExit, L"Exit (Ctrl+Alt+Q)");
+    size_t count;
+    auto presets = GetLightingPresets(count);
+    auto preset = std::wstring(L"Cycle Preset (") + presets[settings.preset].name + L")\tCtrl+Alt+M";
+    item(kMenuCyclePreset, preset.c_str());
+    item(kMenuColor, L"Adaptive Color\tCtrl+Alt+C", settings.light.adaptiveColor);
+    item(kMenuAudio, L"Music Visualizer", settings.audio);
+    item(kMenuMotion, L"Motion Response", settings.motion);
+    item(kMenuRipple, L"Click Ripples\tCtrl+Alt+F", settings.ripple);
+    item(kMenuToggleShadows, L"Shadows\tCtrl+Alt+S", settings.light.shadowsEnabled);
+    item(kMenuInvertHeight, L"Invert Height Map\tCtrl+Alt+I", settings.light.invertHeight);
+    item(kMenuReloadShader, L"Reload Shader\tCtrl+Alt+R");
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
 
-    POINT pt = {};
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    item(kMenuExit, L"Exit\tCtrl+Alt+Q");
+
+    POINT pt{};
     GetCursorPos(&pt);
-
-    // Required Win32 idiom so clicking outside closes the tray popup menu properly.
     SetForegroundWindow(m_hwnd);
-    TrackPopupMenu(menu, TPM_RIGHTBUTTON | TPM_BOTTOMALIGN, pt.x, pt.y, 0, m_hwnd, nullptr);
+    UINT selected = TrackPopupMenu(menu, TPM_RIGHTBUTTON | TPM_BOTTOMALIGN | TPM_RETURNCMD | TPM_NONOTIFY,
+                                   pt.x, pt.y, 0, m_hwnd, nullptr);
     PostMessageW(m_hwnd, WM_NULL, 0, 0);
-
     DestroyMenu(menu);
+    if (selected) SendMessageW(m_hwnd, WM_COMMAND, selected, 0);
 }
 
 LRESULT CALLBACK OverlayWindow::WndProcStatic(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
@@ -324,12 +314,12 @@ LRESULT OverlayWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam
         if (!m_onAction) return 0;
         RAWINPUTDEVICE mouse = { 1, 2, RIDEV_INPUTSINK, hwnd };
         if (!RegisterRawInputDevices(&mouse, 1, sizeof(mouse)))
-            m_rippleEnabled = false;
+            m_settings->ripple = false;
         return 0;
     }
     case WM_INPUT:
     {
-        if (m_rippleEnabled && !m_paused)
+        if (m_settings && m_settings->ripple && !m_settings->paused)
         {
             RAWINPUT input = {};
             UINT size = sizeof(input);
@@ -365,7 +355,7 @@ LRESULT OverlayWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam
             case kHotkeyStrengthUp:   m_onAction(AppAction::StrengthUp); break;
             case kHotkeyStrengthDown: m_onAction(AppAction::StrengthDown); break;
             case kHotkeyColor:        m_onAction(AppAction::ToggleAdaptiveColor); break;
-            case kHotkeyRipple:       m_rippleEnabled = !m_rippleEnabled; m_clicks = {}; break;
+            case kHotkeyRipple:       m_onAction(AppAction::ToggleRipple); break;
             case kHotkeyShadows:      m_onAction(AppAction::ToggleShadows); break;
             case kHotkeyShadowUp:     m_onAction(AppAction::ShadowUp); break;
             case kHotkeyShadowDown:   m_onAction(AppAction::ShadowDown); break;
@@ -391,9 +381,9 @@ LRESULT OverlayWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam
             case kMenuTogglePause:  m_onAction(AppAction::TogglePause); break;
             case kMenuCyclePreset:  m_onAction(AppAction::CyclePreset); break;
             case kMenuColor:         m_onAction(AppAction::ToggleAdaptiveColor); break;
-            case kMenuAudio:         m_audioEnabled = !m_audioEnabled; break;
-            case kMenuMotion:        m_motionEnabled = !m_motionEnabled; break;
-            case kMenuRipple:        m_rippleEnabled = !m_rippleEnabled; m_clicks = {}; break;
+            case kMenuAudio:         m_onAction(AppAction::ToggleAudio); break;
+            case kMenuMotion:        m_onAction(AppAction::ToggleMotion); break;
+            case kMenuRipple:        m_onAction(AppAction::ToggleRipple); break;
             case kMenuToggleShadows: m_onAction(AppAction::ToggleShadows); break;
             case kMenuInvertHeight: m_onAction(AppAction::ToggleInvertHeight); break;
             case kMenuReloadShader: m_onAction(AppAction::ReloadShader); break;

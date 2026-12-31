@@ -351,13 +351,15 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int)
     Display* active = nullptr;
     size_t presetCount = 0;
     const LightingPreset* presets = GetLightingPresets(presetCount);
-    size_t presetIndex = 0;
-    LightParams params{};
-    presets[presetIndex].Apply(params);
-    bool paused = false;
+    Settings settings;
+    if (!selfTest) settings.Load();
+    auto& params = settings.light;
+    auto& presetIndex = settings.preset;
+    auto& paused = settings.paused;
     ULONGLONG retryAt = 0;
 
     OverlayWindow window;
+    window.BindSettings(settings);
     bool redraw = true;
     auto onAction = [&](AppAction action)
     {
@@ -366,9 +368,19 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int)
         {
         case AppAction::TogglePause:
             paused = !paused;
-            window.SetPausedState(paused);
+            window.ClearClicks();
             break;
 
+        case AppAction::ToggleAudio:
+            settings.audio = !settings.audio;
+            break;
+        case AppAction::ToggleMotion:
+            settings.motion = !settings.motion;
+            break;
+        case AppAction::ToggleRipple:
+            settings.ripple = !settings.ripple;
+            window.ClearClicks();
+            break;
         case AppAction::CyclePreset:
         {
             presetIndex = (presetIndex + 1) % presetCount;
@@ -378,22 +390,19 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int)
 
         case AppAction::ToggleInvertHeight:
             params.invertHeight = !params.invertHeight;
-            window.SetInvertState(params.invertHeight);
             break;
 
         case AppAction::ToggleAdaptiveColor:
             params.adaptiveColor = !params.adaptiveColor;
-            window.SetAdaptiveColor(params.adaptiveColor);
             break;
 
         case AppAction::ToggleShadows:
             params.shadowsEnabled = !params.shadowsEnabled;
-            window.SetShadowsState(params.shadowsEnabled);
             break;
 
         case AppAction::ReloadShader:
             for (auto& display : displays) display->renderer.LoadShaders(nullptr);
-            break;
+            return;
 
         case AppAction::RadiusUp:
             params.radius = std::min(600.0f, params.radius + 30.0f);
@@ -429,8 +438,10 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int)
 
         case AppAction::Exit:
             PostMessageW(window.GetHwnd(), WM_CLOSE, 0, 0);
-            break;
+            return;
         }
+        if (!selfTest && !settings.Save())
+            MessageBoxExW(nullptr, L"Could not save your settings.", L"Delight", MB_ICONERROR, 0x0409);
     };
 
     // A single hidden owner keeps hotkeys, raw input and tray state across display changes.
@@ -523,7 +534,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int)
         const auto ripples = window.GetRipples(monitorRect);
         const bool wave = std::any_of(ripples.begin(), ripples.end(),
             [](const ClickRipple& ripple) { return ripple.progress < 1.f; });
-        if (!full && window.AudioEnabled()) audio.Start();
+        if (!full && settings.audio) audio.Start();
         else audio.Close();
         const float pulse = audio.Pulse();
         const bool music = audio.Playing();
@@ -582,7 +593,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int)
         frameParams.specStrength *= brightness;
         float cx = static_cast<float>(pt.x - monitorRect.left);
         float cy = static_cast<float>(pt.y - monitorRect.top);
-        if (window.MotionEnabled())
+        if (settings.motion)
             motion.Update(cx, cy, frameParams.radius);
         else
             motion = {};
