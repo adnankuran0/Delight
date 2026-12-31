@@ -1,6 +1,14 @@
-# Delight
+<p align="center">
+  <img src="assets/delight.png" width="96" height="96" alt="">
+</p>
+
+<h1 align="center">Delight</h1>
 
 Delight turns your cursor into a moving light on the Windows desktop. Text, icons and images appear raised as the light passes over them. Clicks send ripples across the surface, and bass hits can pulse the light. The overlay lets clicks pass through to your apps.
+
+<p align="center">
+  <img src="assets/delight.gif" width="640" alt="Delight lighting the desktop around the cursor and sending ripples across the screen on click">
+</p>
 
 ## Getting started
 
