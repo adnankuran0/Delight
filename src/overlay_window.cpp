@@ -17,6 +17,7 @@ namespace
 
     constexpr UINT kMenuColor = 1009;
     constexpr int kHotkeyColor = 17;
+    constexpr UINT kMenuStartup = 1012;
     constexpr UINT kMenuAudio = 1011;
     constexpr UINT kMenuMotion = 1008;
     constexpr UINT kMenuRipple = 1007;
@@ -267,6 +268,8 @@ void OverlayWindow::ShowTrayMenu()
     item(kMenuReloadShader, L"Reload Shader\tCtrl+Alt+R");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
 
+    const bool startup = StartupEnabled();
+    item(kMenuStartup, L"Start with Windows", startup);
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     item(kMenuExit, L"Exit\tCtrl+Alt+Q");
 
@@ -277,7 +280,12 @@ void OverlayWindow::ShowTrayMenu()
                                    pt.x, pt.y, 0, m_hwnd, nullptr);
     PostMessageW(m_hwnd, WM_NULL, 0, 0);
     DestroyMenu(menu);
-    if (selected) SendMessageW(m_hwnd, WM_COMMAND, selected, 0);
+    if (selected == kMenuStartup)
+    {
+        if (!SetStartup(!startup))
+            MessageBoxExW(nullptr, L"Could not change the startup setting.", L"Delight", MB_ICONERROR, 0x0409);
+    }
+    else if (selected) SendMessageW(m_hwnd, WM_COMMAND, selected, 0);
 }
 
 LRESULT CALLBACK OverlayWindow::WndProcStatic(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)

@@ -4,7 +4,37 @@
 namespace
 {
     constexpr auto preferences = L"Software\\Delight";
+    constexpr auto runKey = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 
+    std::wstring StartupCommand()
+    {
+        wchar_t path[260];
+        DWORD length = GetModuleFileNameW(nullptr, path, ARRAYSIZE(path));
+        if (!length || length + 2 >= ARRAYSIZE(path)) return {};
+        return L"\"" + std::wstring(path) + L"\"";
+    }
+
+
+}
+
+bool StartupEnabled(HKEY root)
+{
+    wchar_t command[260];
+    DWORD bytes = sizeof(command);
+    return RegGetValueW(root, runKey, L"Delight", RRF_RT_REG_SZ,
+                        nullptr, command, &bytes) == ERROR_SUCCESS &&
+           command[0] && !_wcsicmp(command, StartupCommand().c_str());
+}
+
+bool SetStartup(bool enable, HKEY root)
+{
+    if (!enable)
+        return !StartupEnabled(root) ||
+            RegDeleteKeyValueW(root, runKey, L"Delight") == ERROR_SUCCESS;
+    auto command = StartupCommand();
+    return !command.empty() &&
+        RegSetKeyValueW(root, runKey, L"Delight", REG_SZ, command.c_str(),
+                        static_cast<DWORD>((command.size() + 1) * sizeof(wchar_t))) == ERROR_SUCCESS;
 }
 
 void Settings::Load(HKEY root)
