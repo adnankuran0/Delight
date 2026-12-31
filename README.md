@@ -16,6 +16,8 @@ Delight saves your preset, light adjustments, effects, pause state and app exclu
 
 ### Effects
 
+**Brightness** adjusts direct light intensity from 10% to 200% in steps of 10 percentage points. At 100% each preset uses its original intensity. The setting applies across presets and restarts. Music response scales with the selected brightness.
+
 **Motion Response** makes the light follow the pointer with a slight delay. Fast movements shrink its radius by up to 45%. **Adaptive Color** follows nearby colors and returns to the preset color over neutral areas.
 
 **Music Visualizer** uses WASAPI loopback to analyze the default audio output. It does not use the microphone or save recordings. Bass hits briefly reduce direct light intensity by up to 82% without changing the radius. Motion, adaptive color and music response are enabled by default.
@@ -28,6 +30,7 @@ Hold **Ctrl+Alt** and press the key shown below.
 
 | Key | Action |
 | --- | --- |
+| + / - | Increase or decrease brightness using the main keyboard |
 | P | Pause or resume |
 | M | Cycle through Brushed Metal, Natural Satin and Studio Light. Only intensity and color change. |
 | S | Toggle shadows |

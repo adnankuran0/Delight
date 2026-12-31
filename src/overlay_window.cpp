@@ -16,6 +16,9 @@ namespace
     constexpr UINT kMenuToggleShadows = 1006;
 
     constexpr UINT kMenuColor = 1009;
+    constexpr UINT kBrightnessBase = 1200;
+    constexpr int kHotkeyBrighter = 18;
+    constexpr int kHotkeyDimmer = 19;
     constexpr int kHotkeyColor = 17;
     constexpr UINT kMenuStartup = 1012;
     constexpr UINT kMenuReset = 1013;
@@ -187,6 +190,8 @@ bool OverlayWindow::RegisterHotkeys()
     RegisterHotKey(m_hwnd, kHotkeyRadiusDown, mods, VK_DOWN);
     RegisterHotKey(m_hwnd, kHotkeyStrengthUp, mods, VK_RIGHT);
     RegisterHotKey(m_hwnd, kHotkeyStrengthDown, mods, VK_LEFT);
+    RegisterHotKey(m_hwnd, kHotkeyBrighter, mods, VK_OEM_PLUS);
+    RegisterHotKey(m_hwnd, kHotkeyDimmer, mods, VK_OEM_MINUS);
     RegisterHotKey(m_hwnd, kHotkeyColor, mods | MOD_NOREPEAT, 'C');
     RegisterHotKey(m_hwnd, kHotkeyRipple, mods, 'F');
     RegisterHotKey(m_hwnd, kHotkeyShadows, mods, 'S');
@@ -215,6 +220,8 @@ void OverlayWindow::UnregisterHotkeys()
     UnregisterHotKey(m_hwnd, kHotkeyRadiusDown);
     UnregisterHotKey(m_hwnd, kHotkeyStrengthUp);
     UnregisterHotKey(m_hwnd, kHotkeyStrengthDown);
+    UnregisterHotKey(m_hwnd, kHotkeyBrighter);
+    UnregisterHotKey(m_hwnd, kHotkeyDimmer);
     UnregisterHotKey(m_hwnd, kHotkeyColor);
     UnregisterHotKey(m_hwnd, kHotkeyRipple);
     UnregisterHotKey(m_hwnd, kHotkeyShadows);
@@ -261,6 +268,17 @@ void OverlayWindow::ShowTrayMenu()
     auto presets = GetLightingPresets(count);
     auto preset = std::wstring(L"Cycle Preset (") + presets[settings.preset].name + L")\tCtrl+Alt+M";
     item(kMenuCyclePreset, preset.c_str());
+    if (HMENU levels = CreatePopupMenu())
+    {
+        for (int value = Settings::minBrightness; value <= Settings::maxBrightness; value += Settings::brightnessStep)
+        {
+            auto label = std::to_wstring(value) + (value == 100 ? L"% (Default)" : L"%");
+            AppendMenuW(levels, MF_STRING | (settings.brightness == value ? MF_CHECKED : 0),
+                        kBrightnessBase + value, label.c_str());
+        }
+        auto title = L"Brightness (" + std::to_wstring(settings.brightness) + L"%)";
+        AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(levels), title.c_str());
+    }
     item(kMenuColor, L"Adaptive Color\tCtrl+Alt+C", settings.light.adaptiveColor);
     item(kMenuAudio, L"Music Visualizer", settings.audio);
     item(kMenuMotion, L"Motion Response", settings.motion);
@@ -301,7 +319,13 @@ void OverlayWindow::ShowTrayMenu()
                                    pt.x, pt.y, 0, m_hwnd, nullptr);
     PostMessageW(m_hwnd, WM_NULL, 0, 0);
     DestroyMenu(menu);
-    if (selected >= kFirstApp && selected - kFirstApp < apps.size())
+    if (selected >= kBrightnessBase + Settings::minBrightness &&
+        selected <= kBrightnessBase + Settings::maxBrightness)
+    {
+        settings.brightness = selected - kBrightnessBase;
+        m_onAction(AppAction::BrightnessChanged);
+    }
+    else if (selected >= kFirstApp && selected - kFirstApp < apps.size())
     {
         const auto& name = *std::next(apps.begin(), selected - kFirstApp);
         if (!settings.excluded.erase(name)) settings.excluded.insert(name);
@@ -389,6 +413,8 @@ LRESULT OverlayWindow::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam
             case kHotkeyRadiusDown:   m_onAction(AppAction::RadiusDown); break;
             case kHotkeyStrengthUp:   m_onAction(AppAction::StrengthUp); break;
             case kHotkeyStrengthDown: m_onAction(AppAction::StrengthDown); break;
+            case kHotkeyBrighter:     m_onAction(AppAction::BrightnessUp); break;
+            case kHotkeyDimmer:       m_onAction(AppAction::BrightnessDown); break;
             case kHotkeyColor:        m_onAction(AppAction::ToggleAdaptiveColor); break;
             case kHotkeyRipple:       m_onAction(AppAction::ToggleRipple); break;
             case kHotkeyShadows:      m_onAction(AppAction::ToggleShadows); break;

@@ -16,6 +16,10 @@ using AppNames = std::set<std::wstring, AppNameLess>;
 struct Settings
 {
     LightParams light{};
+    static constexpr int minBrightness = 10;
+    static constexpr int maxBrightness = 200;
+    static constexpr int brightnessStep = 10;
+    int brightness = 100;
     size_t preset = 0;
     bool paused = false;
     bool audio = true;

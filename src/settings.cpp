@@ -98,6 +98,9 @@ void Settings::Load(HKEY root)
     };
     size_t count;
     auto presets = GetLightingPresets(count);
+    const DWORD percent = read(L"Brightness", 100);
+    brightness = percent >= minBrightness && percent <= maxBrightness && percent % brightnessStep == 0
+        ? static_cast<int>(percent) : 100;
     preset = read(L"Preset", 0);
     if (preset >= count) preset = 0;
     presets[preset].Apply(light);
@@ -134,6 +137,7 @@ bool Settings::Save(HKEY root) const
         if (RegSetValueExW(key, field, 0, REG_DWORD, reinterpret_cast<const BYTE*>(&value),
                            sizeof(value)) != ERROR_SUCCESS) ok = false;
     };
+    write(L"Brightness", brightness);
     write(L"Preset", static_cast<DWORD>(preset));
     write(L"Radius", std::lround(light.radius * 100));
     write(L"Height", std::lround(light.lightHeight * 100));
@@ -175,6 +179,7 @@ bool TestSettings()
         return false;
     }
     Settings sample;
+    sample.brightness = 160;
     sample.preset = 2;
     sample.paused = true;
     sample.motion = sample.ripple = sample.audio = false;
@@ -188,7 +193,7 @@ bool TestSettings()
     bool ok = sample.Save(root) && !StartupEnabled(root) && SetStartup(true, root) && StartupEnabled(root);
     Settings loaded;
     loaded.Load(root);
-    ok = ok && loaded.preset == 2 && loaded.paused && !loaded.motion && !loaded.ripple &&
+    ok = ok && loaded.brightness == 160 && loaded.preset == 2 && loaded.paused && !loaded.motion && !loaded.ripple &&
          !loaded.audio && loaded.light.radius == 320 && loaded.light.normalStrength == 2.5f &&
          loaded.light.shadowStrength == 0.64f && loaded.light.lightHeight == 285 &&
          loaded.light.invertHeight && !loaded.light.adaptiveColor && !loaded.light.shadowsEnabled &&
@@ -197,7 +202,7 @@ bool TestSettings()
     Settings reset;
     reset.Load(root);
     ok = ok && reset.excluded.empty() && reset.audio && reset.motion && reset.ripple &&
-         !reset.paused && reset.preset == 0 && reset.light.radius == LightParams{}.radius;
+         reset.brightness == 100 && !reset.paused && reset.preset == 0 && reset.light.radius == LightParams{}.radius;
     RegCloseKey(root);
     return RegDeleteTreeW(HKEY_CURRENT_USER, path.c_str()) == ERROR_SUCCESS && ok;
 }

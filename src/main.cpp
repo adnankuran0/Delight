@@ -378,6 +378,14 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int)
             window.ClearClicks();
             break;
 
+        case AppAction::BrightnessUp:
+            settings.brightness = std::min(Settings::maxBrightness, settings.brightness + Settings::brightnessStep);
+            break;
+        case AppAction::BrightnessDown:
+            settings.brightness = std::max(Settings::minBrightness, settings.brightness - Settings::brightnessStep);
+            break;
+        case AppAction::BrightnessChanged:
+            break;
         case AppAction::ToggleAudio:
             settings.audio = !settings.audio;
             break;
@@ -616,7 +624,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR lpCmdLine, int)
         LightParams frameParams = params;
         frameParams.effectOpacity *= idle.opacity * idle.opacity * (3.f - 2.f * idle.opacity);
         frameParams.rotation = capture.Rotation();
-        const float brightness = 1.0f - 0.82f * pulse;
+        const float brightness = (settings.brightness / 100.f) * (1.0f - 0.82f * pulse);
         frameParams.diffuseStrength *= brightness;
         frameParams.specStrength *= brightness;
         float cx = static_cast<float>(pt.x - monitorRect.left);

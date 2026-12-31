@@ -6,6 +6,9 @@
 
 enum class AppAction
 {
+    BrightnessUp,
+    BrightnessDown,
+    BrightnessChanged,
     TogglePause,
     CyclePreset,
     ToggleInvertHeight,
